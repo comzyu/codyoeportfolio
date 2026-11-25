@@ -14,6 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Yellowtail&text=5.&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <style>
 @font-face{font-family:'Estrella';src:url(assets/fonts/estrella-early.otf) format('opentype');font-display:swap}
 .hello{padding-left:.08em}
@@ -237,6 +238,31 @@ dialog video{background:var(--ink)}
   html{scroll-behavior:auto}
   .js .rv,.js .hero-in > *,.js .top > *{opacity:1;transform:none;transition:none;animation:none}
 }
+
+/* Secret range (desktop only) */
+.range-btn{display:none;align-self:center;color:var(--ink);opacity:.16;transition:opacity .2s,color .2s,transform .2s;background:none;border:0;cursor:pointer;padding:4px;margin:-4px}
+.range-btn:hover{opacity:1;color:#d8402c;transform:rotate(90deg)}
+.can-range .range-btn{display:grid}
+.range{position:fixed;inset:0;z-index:60;cursor:none;user-select:none;-webkit-user-select:none;transition:opacity .35s}
+.range.leaving{opacity:0;transition:opacity .35s .3s}
+.range canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.rg-hud{position:absolute;inset:0;pointer-events:none;font-size:14px;color:var(--ink)}
+.rg-hud > *{position:absolute;margin:0}
+.rg-close{pointer-events:auto;cursor:pointer;top:24px;right:var(--pad);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 10px 8px 16px;font:inherit;color:inherit;display:flex;gap:10px;align-items:center}
+.rg-close:hover{border-color:var(--ink)}
+.rg-close kbd{font:inherit;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.rg-hint{left:var(--pad);bottom:28px;color:var(--muted)}
+.rg-ammo{right:var(--pad);bottom:24px;display:grid;grid-template-columns:auto auto;align-items:baseline;gap:4px 8px;justify-items:end}
+.rg-ammo b{font-size:44px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.02em}
+.rg-ammo span{color:var(--muted)}
+.rg-pips{grid-column:1/-1;display:flex;gap:3px}
+.rg-pips i{width:4px;height:12px;border-radius:2px;background:var(--line)}
+.rg-pips i.on{background:#b08a3e}
+.range.empty .rg-ammo b{color:#d8402c}
+.rg-credit{right:var(--pad);top:72px;font-size:11px;color:var(--muted)}
+.range.loading .rg-ammo,.range.loading .rg-credit{opacity:0}
+.rg-w{white-space:nowrap}
+.rg-c{display:inline-block}
 </style>
 <script>document.documentElement.classList.add('js');setTimeout(()=>{if(!window.__motion)document.documentElement.classList.add('rv-all')},2500)</script>
 </head>
@@ -245,7 +271,7 @@ dialog video{background:var(--ink)}
 
 <header class="top frame">
   <a class="name" href="#top"><img src="assets/img/seal.webp" alt="" width="40" height="38">codyoe</a>
-  <nav class="links" aria-label="Main"><a href="#work">Work</a><a href="#about">About</a><a href="#contact">Contact</a></nav>
+  <nav class="links" aria-label="Main"><a href="#work">Work</a><a href="#about">About</a><a href="#contact">Contact</a><button class="range-btn" type="button" aria-label="Secret: open the range"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button></nav>
 </header>
 
 <nav class="dots" aria-label="Sections">
@@ -570,6 +596,23 @@ const dio = new IntersectionObserver(es => es.forEach(e => {
   if (e.isIntersecting) dots.forEach(d => d.classList.toggle('on', d.getAttribute('href') === '#' + e.target.id));
 }), {threshold:.5});
 document.querySelectorAll('main > section, #contact').forEach(s => dio.observe(s));
+</script>
+<script>
+// Secret range: desktop with a mouse only; the code and model load on first click
+(() => {
+  const btn = document.querySelector('.range-btn');
+  if (!btn || !matchMedia('(hover: hover) and (pointer: fine) and (min-width: 1024px)').matches) return;
+  document.documentElement.classList.add('can-range');
+  let mod, ac, loading = false;
+  btn.addEventListener('click', async () => {
+    if (loading) return;
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+    loading = true;
+    try { mod = mod || await import('./assets/js/range.js?v=3'); await mod.toggle(ac); }
+    catch (e) { console.error(e); }
+    loading = false;
+  });
+})();
 </script>
 <script src="assets/js/motion.js"></script>
 <script src="assets/js/seal.js"></script>
