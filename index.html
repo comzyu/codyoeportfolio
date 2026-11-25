@@ -252,10 +252,10 @@ dialog video{background:var(--ink)}
 .rg-close:hover{border-color:var(--ink)}
 .rg-close kbd{font:inherit;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
 .rg-hint{left:var(--pad);bottom:28px;color:var(--muted)}
-.rg-ammo{right:var(--pad);bottom:24px;display:grid;grid-template-columns:auto auto;align-items:baseline;gap:4px 8px;justify-items:end}
+.rg-ammo{right:var(--pad);bottom:24px;display:grid;gap:6px;justify-items:end}
 .rg-ammo b{font-size:44px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.02em}
 .rg-ammo span{color:var(--muted)}
-.rg-pips{grid-column:1/-1;display:flex;gap:3px}
+.rg-pips{display:flex;gap:3px}
 .rg-pips i{width:4px;height:12px;border-radius:2px;background:var(--line)}
 .rg-pips i.on{background:#b08a3e}
 .range.empty .rg-ammo b{color:#d8402c}
@@ -608,7 +608,7 @@ document.querySelectorAll('main > section, #contact').forEach(s => dio.observe(s
     if (loading) return;
     try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
     loading = true;
-    try { mod = mod || await import('./assets/js/range.js?v=3'); await mod.toggle(ac); }
+    try { mod = mod || await import('./assets/js/range.js?v=8'); await mod.toggle(ac); }
     catch (e) { console.error(e); }
     loading = false;
   });
