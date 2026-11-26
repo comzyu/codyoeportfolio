@@ -261,6 +261,10 @@ dialog video{background:var(--ink)}
 .range.empty .rg-ammo b{color:#d8402c}
 .rg-credit{right:var(--pad);top:72px;font-size:11px;color:var(--muted)}
 .range.loading .rg-ammo,.range.loading .rg-credit{opacity:0}
+/* Inside the range the whole site drops into a dark room under a warm work light */
+.in-range{--bg:#0c0b0a;--card:#161412;--ink:rgba(255,246,232,.92);--muted:rgba(255,246,232,.5);--line:rgba(255,246,232,.14);color-scheme:dark}
+.in-range .name img,.in-range .seal img{filter:invert(1)}
+.range::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(60% 70% at 78% 52%,rgba(255,196,130,.13),transparent 70%),radial-gradient(70% 80% at 35% 45%,rgba(255,230,190,.05),transparent 70%),radial-gradient(130% 120% at 50% 45%,transparent 55%,rgba(0,0,0,.55))}
 .rg-w{white-space:nowrap}
 .rg-c{display:inline-block}
 </style>
@@ -598,19 +602,27 @@ const dio = new IntersectionObserver(es => es.forEach(e => {
 document.querySelectorAll('main > section, #contact').forEach(s => dio.observe(s));
 </script>
 <script>
-// Secret range: desktop with a mouse only; the code and model load on first click
+// Secret range: desktop with a mouse only. Code and model start loading when the button is hovered;
+// the click plays the portal straight away and the range opens as soon as everything is ready.
 (() => {
   const btn = document.querySelector('.range-btn');
   if (!btn || !matchMedia('(hover: hover) and (pointer: fine) and (min-width: 1024px)').matches) return;
   document.documentElement.classList.add('can-range');
-  let mod, ac, loading = false;
+  let pp, rp, ac, busy = false;
+  const warm = () => { pp = pp || import('./assets/js/portal.js?v=2'); rp = rp || import('./assets/js/range.js?v=10'); };
+  btn.addEventListener('pointerenter', warm);
+  btn.addEventListener('focus', warm);
   btn.addEventListener('click', async () => {
-    if (loading) return;
+    if (busy) return;
+    busy = true; warm();
     try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
-    loading = true;
-    try { mod = mod || await import('./assets/js/range.js?v=8'); await mod.toggle(ac); }
-    catch (e) { console.error(e); }
-    loading = false;
+    let P;
+    try {
+      P = await pp;
+      if (window.__rangeOpen) { (await rp).close(); }
+      else { P.enter(btn, ac); await (await rp).open(ac, P); }
+    } catch (e) { console.error(e); P && P.abort(); pp = rp = null; }
+    busy = false;
   });
 })();
 </script>

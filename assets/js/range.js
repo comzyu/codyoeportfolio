@@ -4,14 +4,20 @@
 // Everything is operated by hand, like the real thing:
 //   1. grab the magazine off the floor and push it up into the grip until it latches
 //   2. grab the slide, pull it all the way back and let go: it slams forward and chambers a round
-//   3. click to shoot; the slide cycles itself, ejects the case and locks back on the last round
+//   3. click to shoot; the gun points where the mouse is and the bullet flies down the barrel's line,
+//      punching through letters; the slide cycles itself, ejects the case and locks back on the last round
 //   4. R drops the magazine; a fresh one lands on the floor
 // The slide is a spring-mass simulation (hand force, recoil spring, hard stops), the magazine follows
-// the hand on a spring and is guided onto the magazine well's axis when it gets close. Letters shatter
-// into shards with gravity and bounce. All sound is synthesised (modal metal resonances, friction noise).
+// the hand on a spring and is guided onto the magazine well's axis when it gets close, clipped at the
+// well's mouth so it disappears into the grip. Metal on metal throws sparks. Letters shatter into
+// shards with gravity and bounce. All sound is synthesised (modal metal resonances, friction noise).
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+// start fetching the model the moment this module is imported (the button is hovered)
+const gltfP = new GLTFLoader().loadAsync(new URL('../models/9mm.glb', import.meta.url).href);
+gltfP.catch(() => {});
 
 const MAG = 15;
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -26,18 +32,20 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 let built = false, active = false, leaving = false, raf = 0, now = 0, last = 0, freeze = 0;
 let root, ammoEl, pipsEl, chamberEl, hintEl, cv3, cv2, ctx, pileCv, pctx, dpr = 1, W = 0, H = 0;
 let renderer, scene, camera, halfH = 1, tanHalf = 1, kpx = 1;
-let rig, aim, kick, inner, slideG, hammerP, triggerP, stopMesh, magG, magInner, magMesh, muzzle, port, aimTip, slideA, slideB, flashLight, P;
-let travel = .3, rear = 1, gunLen = 2, magLen = 1, magHC = .5, lyingQ;
+let rig, aim, kick, inner, slideG, hammerP, triggerP, stopMesh, magG, magInner, magMesh, muzzle, breech, port, aimTip, slideA, slideB, flashLight, P;
+let travel = .3, rear = 1, gunLen = 2, magLen = 1, magHC = .5, lyingQ, wellPlane, portal = null, opening = false;
 let casingGeo, casingMat, tipGeo, tipMat;
+const FAR = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);   // a clipping plane that clips nothing
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 const v3 = new THREE.Vector3(), m4 = new THREE.Matrix4(), m4b = new THREE.Matrix4(), box = new THREE.Box3(), q1 = new THREE.Quaternion();
 const Z = new THREE.Vector3(0, 0, 1);
 
 // The gun's mechanical state. x is slide position (0 closed, 1 fully back), v its velocity in travels/s.
 const gun = {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered: false, spent: false,
-  locked: false, feedReady: false, feeding: false, cycling: false, enter: 1};
+  locked: false, feedReady: false, feeding: false, cycling: false, peak: false, ct: 0, queued: -1, enter: 1};
 const rec = {r: 0, vr: 0, x: 0, vx: 0};
-let pose = 1, aimZ = -.1, shake = 0, punch = 0, spread = 0, tickAcc = 0;
+let pose = 1, aimZ = -.1, aimV = 0, shake = 0, punch = 0, spread = 0, tickAcc = 0, glare = 0, sparkAcc = 0;
+let laser = null;
 let grab = null, hover = null, loose = null, spawnTimer = 0;
 const mouse = {x: 0, y: 0, in: false};
 
@@ -119,10 +127,12 @@ const S = {
   },
   tick(g = .08){ this.click(0, rand(3800, 5200), g); },
   shot(){
-    this.n({type: 'highpass', f: 5000, gain: .55, d: .03});
-    this.n({type: 'bandpass', f: 1700, q: .7, gain: 1.15, d: .11, wet: .8});
-    this.n({type: 'lowpass', f: 4200, f2: 240, q: .8, gain: .95, d: .42, wet: 1});
-    this.o({f: 150, f2: 38, gain: 1.05, d: .22});
+    this.n({type: 'highpass', f: 5000, gain: .6, d: .025});                  // supersonic crack
+    this.n({type: 'bandpass', f: 1700, q: .7, gain: 1.2, d: .11, wet: .8});  // blast
+    this.n({type: 'lowpass', f: 4200, f2: 200, q: .8, gain: 1, d: .5, wet: 1.1}); // room tail
+    this.o({f: 150, f2: 36, gain: 1.1, d: .24});                              // chest thump
+    this.o({t: .004, type: 'triangle', f: 62, f2: 30, gain: .7, d: .35});      // sub
+    this.metal(.012, 1150, .18, .05);                                          // the slide slapping back
   },
   stopBack(i){ this.metal(0, 760, .32 * i, .07); this.o({f: 180, f2: 100, gain: .25 * i, d: .04}); },
   slam(i){
@@ -201,7 +211,7 @@ function restoreText(){
 // ---------------------------------------------------------------- 2D effects
 let shards = [], puffs = [], bullets = [], flashes = [];
 function shatter(c, px, py, dx, dy){
-  c.alive = false; c.el.style.visibility = 'hidden';
+  c.alive = false; c.color = getComputedStyle(c.el).color; c.el.style.visibility = 'hidden';
   const pad = Math.ceil(c.fs * (c.script ? .7 : .3));
   const cw = Math.ceil(c.w + pad * 2), ch = Math.ceil(c.h + pad * 2), s = dpr;
   const g = document.createElement('canvas'); g.width = Math.ceil(cw * s); g.height = Math.ceil(ch * s);
@@ -257,8 +267,8 @@ function hole(px, py, dx, dy){
     for (let k = 0, L = rand(10, 34); k < 4; k++) { a += rand(-.5, .5); x += Math.cos(a) * L / 4; y += Math.sin(a) * L / 4; g.lineTo(x, y); }
     g.stroke();
   }
-  g.globalAlpha = .18; g.fillStyle = ink; g.beginPath(); g.arc(px, py, 7, 0, 7); g.fill();
-  g.globalAlpha = .95; g.beginPath(); g.arc(px, py, 3.2, 0, 7); g.fill();
+  g.globalAlpha = .35; g.fillStyle = '#c0703a'; g.beginPath(); g.arc(px, py, 6, 0, 7); g.fill();
+  g.globalAlpha = 1; g.fillStyle = '#000'; g.beginPath(); g.arc(px, py, 3.4, 0, 7); g.fill();
   g.restore();
   for (let i = 0; i < 12; i++) {
     const a = Math.atan2(-dy, -dx) + rand(-1.2, 1.2), sp = rand(60, 380);
@@ -266,25 +276,76 @@ function hole(px, py, dx, dy){
   }
   puffs.push({x: px, y: py, vx: 0, vy: -10, r: 6, grow: 40, life: 0, max: .6, col: 'rgba(160,150,140,.35)', drag: 2, g: 0, soft: true});
 }
-function impact(b){
-  const {x1: px, y1: py, dx, dy} = b;
-  let best = null, bd = 1e9;
+// letters the ray from (x0, y0) along (dx, dy) passes through within maxT px, nearest first
+function rayHits(x0, y0, dx, dy, maxT, first){
+  const hits = [];
+  let best = maxT;
   for (const c of chars) {
     if (!c.alive) continue;
-    const m = c.script ? 2 : 5, x = c.x + c.ox, y = c.y + c.oy;
-    if (px < x - m || px > x + c.w + m || py < y - m || py > y + c.h + m) continue;
-    const d = Math.hypot(x + c.w / 2 - px, y + c.h / 2 - py);
-    if (d < bd) { bd = d; best = c; }
-  }
-  if (best) {
-    shatter(best, px, py, dx, dy);
-    if (!best.script) for (const c of chars) {
-      if (!c.alive || c.script) continue;
-      if (Math.abs(c.x + c.w / 2 - px) < 9 && Math.abs(c.y + c.h / 2 - py) < c.h * .5) shatter(c, px, py, dx, dy);
+    const m = c.script ? -Math.min(c.w, c.h) * .14 : 1;    // script glyph boxes are loose: tighten them
+    const bx = c.x + c.ox - m, by = c.y + c.oy - m, bw = c.w + 2 * m, bh = c.h + 2 * m;
+    let t0 = 0, t1 = first ? best : maxT;
+    for (let k = 0; k < 2; k++) {
+      const o = k ? y0 : x0, d = k ? dy : dx, lo = k ? by : bx, hi = lo + (k ? bh : bw);
+      if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) t0 = t1 + 1; continue; }
+      let a = (lo - o) / d, b = (hi - o) / d; if (a > b) { const s = a; a = b; b = s; }
+      if (a > t0) t0 = a; if (b < t1) t1 = b;
     }
-    knock(px, py, best.script); S.shatter(best.script);
-    shake = Math.max(shake, best.script ? .9 : .5);
-  } else { hole(px, py, dx, dy); knock(px, py, false); S.paper(); }
+    if (t0 <= t1) { hits.push({c, t: t0}); if (t0 < best) best = t0; }
+  }
+  return first ? best : hits.sort((a, b) => a.t - b.t);
+}
+// distance along the ray to the edge of the screen
+function edgeT(x0, y0, dx, dy){
+  let t = 1e5;
+  if (dx > 1e-6) t = Math.min(t, (W - 2 - x0) / dx); else if (dx < -1e-6) t = Math.min(t, (2 - x0) / dx);
+  if (dy > 1e-6) t = Math.min(t, (H - 2 - y0) / dy); else if (dy < -1e-6) t = Math.min(t, (2 - y0) / dy);
+  return Math.max(0, t);
+}
+// the bullet reaches a letter: it bursts, and the bullet carries on through with less energy
+function hitLetter(b, c){
+  const px = b.x0 + b.dx * b.t, py = b.y0 + b.dy * b.t;
+  shatter(c, px, py, b.dx, b.dy);
+  knock(px, py, c.script); S.shatter(c.script);
+  spark(px, py, c.script ? 14 : 7, Math.atan2(b.dy, b.dx), .9, 200, 900);
+  glow(px, py, c.script ? 70 : 40, .12);
+  shake = Math.max(shake, c.script ? .8 : .45);
+  b.power -= c.script ? 2 : 1;
+}
+// nothing stopped it: it hits the wall at the edge of the room
+function hitWall(b){
+  const px = b.x0 + b.dx * b.len, py = b.y0 + b.dy * b.len;
+  hole(px, py, b.dx, b.dy); knock(px, py, false); S.paper(); S.metal(0, rand(2400, 3400), .08, .05);
+  spark(px, py, 16, Math.atan2(-b.dy, -b.dx), 1.2, 150, 800);
+  glow(px, py, 60, .1);
+}
+
+// sparks: hot metal flakes with gravity, drawn additively so they burn on the dark room
+let sparks = [], glows = [], motes = [];
+function spark(x, y, n, ang, spreadA, vmin, vmax, life = 1){
+  for (let i = 0; i < n; i++) {
+    const a = ang + rand(-spreadA, spreadA), v = rand(vmin, vmax);
+    sparks.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: rand(.12, .45) * life, w: rand(.7, 1.8)});
+  }
+  if (sparks.length > 700) sparks.splice(0, sparks.length - 700);
+}
+function glow(x, y, r, max){ glows.push({x, y, r, life: 0, max}); }
+function stepSparks(dt){
+  const dr = Math.exp(-2.2 * dt);
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const p = sparks[i]; p.life += dt;
+    if (p.life > p.max) { sparks.splice(i, 1); continue; }
+    p.vx *= dr; p.vy = p.vy * dr + 1700 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.y > H - 2 && p.vy > 0) { p.y = H - 2; p.vy *= -.35; p.vx *= .6; }
+  }
+  for (let i = glows.length - 1; i >= 0; i--) if ((glows[i].life += dt) > glows[i].max) glows.splice(i, 1);
+  for (const m of motes) {
+    m.x += (m.vx + Math.sin(now * .4 + m.ph) * 5) * dt; m.y += m.vy * dt;
+    if (m.y < -4) { m.y = H + 4; m.x = rand(0, W); } if (m.x < -4) m.x = W + 4; if (m.x > W + 4) m.x = -4;
+  }
+}
+function initMotes(){
+  motes = RM ? [] : Array.from({length: 46}, () => ({x: rand(0, W), y: rand(0, H), vx: rand(-5, 5), vy: rand(-9, -2), r: rand(.6, 1.7), ph: rand(0, 7)}));
 }
 function stepLetters(dt){
   for (const c of chars) {
@@ -329,13 +390,22 @@ function stepPuffs(dt){
 function stepBullets(dt){
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i]; b.t += dt * b.speed;
-    if (b.t >= b.len) { bullets.splice(i, 1); impact(b); }
+    while (b.hits.length && b.hits[0].t <= b.t && b.power > 0) {
+      const h = b.hits.shift(), t = b.t; b.t = h.t;
+      if (h.c.alive) hitLetter(b, h.c);
+      if (b.power <= 0) { b.len = b.t; b.dead = true; }
+      b.t = Math.max(t, b.t);
+    }
+    if (b.t >= b.len) { bullets.splice(i, 1); if (!b.dead) hitWall(b); }
   }
 }
 function draw2D(){
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv2.width, cv2.height);
   for (const p of shards) drawShard(ctx, p);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#ffe2b8';                          // dust hanging in the light
+  for (const m of motes) { ctx.globalAlpha = .1 + .09 * Math.sin(now * 1.3 + m.ph); ctx.fillRect(m.x, m.y, m.r, m.r); }
+  ctx.globalAlpha = 1;
   for (const p of puffs) {
     ctx.globalAlpha = 1 - p.life / p.max;
     if (p.soft) { const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r); gr.addColorStop(0, p.col); gr.addColorStop(1, 'rgba(160,150,140,0)'); ctx.fillStyle = gr; }
@@ -367,25 +437,53 @@ function draw2D(){
     ctx.restore();
   }
   ctx.globalAlpha = 1;
+
+  // laser sight: shows exactly where the barrel points, so you aim the gun, not a cursor
+  if (laser && pose < .5) {
+    const a = (.5 - pose) * 2, {x0, y0, x1, y1} = laser;
+    const gr = ctx.createLinearGradient(x0, y0, x1, y1);
+    gr.addColorStop(0, `rgba(255,60,40,${.5 * a})`); gr.addColorStop(1, `rgba(255,60,40,${.12 * a})`);
+    ctx.strokeStyle = gr; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalCompositeOperation = 'lighter';
+    const dg = ctx.createRadialGradient(x1, y1, 0, x1, y1, 9);
+    dg.addColorStop(0, `rgba(255,120,90,${.95 * a})`); dg.addColorStop(.3, `rgba(255,40,30,${.5 * a})`); dg.addColorStop(1, 'rgba(255,0,0,0)');
+    ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(x1, y1, 9, 0, 7); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // sparks and hot glows
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  for (const g of glows) {
+    const k = 1 - g.life / g.max, gr = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, g.r);
+    gr.addColorStop(0, `rgba(255,240,210,${.9 * k})`); gr.addColorStop(.25, `rgba(255,170,70,${.45 * k})`); gr.addColorStop(1, 'rgba(255,90,20,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill();
+  }
+  for (const p of sparks) {
+    const k = 1 - p.life / p.max;
+    ctx.strokeStyle = k > .65 ? '#fff6e0' : k > .35 ? '#ffc35a' : '#ff6a22';
+    ctx.globalAlpha = Math.min(1, k * 1.6); ctx.lineWidth = p.w;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * .016, p.y - p.vy * .016); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  if (glare > 0) { ctx.fillStyle = `rgba(255,214,160,${glare * .16})`; ctx.fillRect(0, 0, W, H); }
+
   if (!mouse.in) return;
-  const mx = mouse.x, my = mouse.y;
+  const mx = mouse.x, my = mouse.y, ink = 'rgba(255,246,232,';
   if (grab || hover) {     // hand cursor: open ring over something you can grab, filled while holding
-    ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 1.5;
-    ctx.fillStyle = grab ? 'rgba(0,0,0,.14)' : 'rgba(0,0,0,.04)';
+    ctx.strokeStyle = ink + '.85)'; ctx.lineWidth = 1.5;
+    ctx.fillStyle = grab ? ink + '.16)' : ink + '.05)';
     ctx.beginPath(); ctx.arc(mx, my, grab ? 11 : 15, 0, 7); ctx.fill(); ctx.stroke();
     const label = grab ? '' : hover === 'slide' ? 'Pull back' : 'Grab';
-    if (label) { ctx.font = '500 12px Geist, system-ui, sans-serif'; ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillText(label, mx + 20, my + 4); }
-  } else if (pose < .5) {  // crosshair
-    const r = 9 + spread * 10, gap = 4 + spread * 6;
-    ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(mx, my, r, 0, 7); ctx.stroke();
-    ctx.beginPath();
-    for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(mx + ax * gap, my + ay * gap); ctx.lineTo(mx + ax * (r + 6), my + ay * (r + 6)); }
-    ctx.stroke();
-    ctx.fillStyle = '#d8402c'; ctx.beginPath(); ctx.arc(mx, my, 1.6, 0, 7); ctx.fill();
-  } else {
-    ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.beginPath(); ctx.arc(mx, my, 3, 0, 7); ctx.fill();
+    if (label) { ctx.font = '500 12px Geist, system-ui, sans-serif'; ctx.fillStyle = ink + '.8)'; ctx.fillText(label, mx + 20, my + 4); }
+  } else {                 // just a small mark for the hand; the laser does the aiming
+    ctx.strokeStyle = ink + '.45)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.stroke();
   }
+}
+// where the barrel points right now, as a ray on screen
+function barrelRay(out){
+  const m = project(muzzle, {}), b = project(breech, {});
+  let dx = m.x - b.x, dy = m.y - b.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  out.x0 = m.x; out.y0 = m.y; out.dx = dx; out.dy = dy; return out;
 }
 
 // ---------------------------------------------------------------- 3D helpers
@@ -415,6 +513,7 @@ function stepBodies(dt){
   const g = 2600 * kpx;
   for (let i = bodies.length - 1; i >= 0; i--) {
     const b = bodies[i];
+    if (b.kind === 'mag' && (b.age += dt) > .4) b.m.userData.plane.copy(FAR);   // clear of the well
     b.v.y -= g * dt; b.m.position.addScaledVector(b.v, dt);
     b.m.rotation.x += b.w.x * dt; b.m.rotation.y += b.w.y * dt; b.m.rotation.z += b.w.z * dt;
     const floor = floorAt(b.m.position.z) + b.r;
@@ -428,12 +527,21 @@ function stepBodies(dt){
 }
 
 // ---------------------------------------------------------------- magazines
+// every magazine gets its own clipping plane: inside the well it is cut off at the mouth, so the part
+// that has gone into the grip is hidden like it is in your hand. Outside, the plane clips nothing.
 function makeMag(ammo){
-  const g = new THREE.Group(), m = new THREE.Mesh(P.clip.geometry, P.clip.material);
+  const plane = FAR.clone(), mat = P.clip.material.clone(); mat.clippingPlanes = [plane];
+  const g = new THREE.Group(), m = new THREE.Mesh(P.clip.geometry, mat);
   const cb = P.clip.geometry.boundingBox, c = cb.getCenter(new THREE.Vector3());
   m.position.set(-c.x, -c.y, -c.z); g.add(m);
-  g.scale.setScalar(rig.scale.x); g.userData.ammo = ammo; g.userData.mesh = m;
+  g.scale.setScalar(rig.scale.x); g.userData.ammo = ammo; g.userData.mesh = m; g.userData.plane = plane;
   scene.add(g); return g;
+}
+function updateWellPlane(){
+  rig.updateMatrixWorld(true);
+  const n = new THREE.Vector3(0, -1, 0).transformDirection(magG.matrixWorld);
+  const p = magG.localToWorld(new THREE.Vector3(0, -.03, 0));
+  wellPlane.setFromNormalAndCoplanarPoint(n, p);
 }
 // pose of a magazine whose top sits s units up the magazine well (s = magLen is fully seated)
 function wellPose(s, g){
@@ -453,8 +561,10 @@ function dropMag(){
   gun.magIn = false; S.magRelease();
   const g = makeMag(gun.magAmmo); gun.magAmmo = 0; updateHud();
   wellPose(magLen, g); magMesh.visible = false;
+  updateWellPlane(); g.userData.plane.copy(wellPlane);
   const axis = new THREE.Vector3(0, 1, 0).transformDirection(magG.matrixWorld);
-  bodies.push({m: g, v: axis.multiplyScalar(-420 * kpx), w: new THREE.Vector3(0, 0, rand(-1.5, 1.5)), bounces: 9, kind: 'mag', r: 0});
+  bodies.push({m: g, v: axis.multiplyScalar(-420 * kpx), w: new THREE.Vector3(0, 0, rand(-1.5, 1.5)), bounces: 9, kind: 'mag', r: 0, age: 0});
+  const mo = project(magG, {}); spark(mo.x, mo.y, 10, Math.PI / 2, .9, 150, 500);
   clearTimeout(spawnTimer); spawnTimer = setTimeout(spawnMag, 650);
 }
 function seatMag(){
@@ -462,13 +572,18 @@ function seatMag(){
   if (grab && grab.type === 'mag') grab = null;
   gun.magIn = true; gun.magAmmo = L.g.userData.ammo; magMesh.visible = true;
   S.magSeat(); S.friction(0);
-  rec.vr -= 7; rec.vx += .6; shake = Math.max(shake, .5); freeze = .045; punch = .7;
+  rec.vr -= 9; rec.vx += .8; shake = Math.max(shake, .65); freeze = .05; punch = .8; glare = .5;
+  const mo = project(magG, {});
+  spark(mo.x, mo.y, 26, Math.PI / 2, 1.5, 200, 900); glow(mo.x, mo.y, 80, .14);
   updateHud();
 }
 function stepLoose(dt){
   if (dt <= 0) return;
-  const L = loose; if (!L || L.state === 'slap') return;
+  const L = loose; if (!L) return;
   const g = L.g, p = g.position;
+  if (L.state === 'guided' || L.state === 'slap') { updateWellPlane(); g.userData.plane.copy(wellPlane); }
+  else g.userData.plane.copy(FAR);
+  if (L.state === 'slap') return;
   if (L.state === 'held') {
     const t = screenToWorld(mouse.x, mouse.y, v3, .9).add(grab.off);
     const k = 520, c = 2 * Math.sqrt(k) * .75;
@@ -502,8 +617,16 @@ function stepLoose(dt){
     const k = 900, c = 2 * Math.sqrt(k) * .8, before = L.sVis;
     L.sv += (k * (Math.min(eff, magLen) - L.sVis) - c * L.sv) * dt; L.sVis += L.sv * dt;
     tickAcc += Math.abs(L.sVis - before);
-    if (tickAcc > magLen * .09) { tickAcc = 0; S.tick(.05); }
-    S.friction(clamp(Math.abs(L.sv) * .22, 0, .22), 2300);
+    if (tickAcc > magLen * .09) { tickAcc = 0; S.tick(.06); }
+    S.friction(clamp(Math.abs(L.sv) * .26, 0, .26), 2300 + clamp(L.sVis / magLen, 0, 1) * 900);
+    // steel scraping steel at the mouth of the well: sparks in proportion to how hard you shove it
+    const speed = Math.abs(L.sVis - before) / dt / magLen;
+    sparkAcc += speed * dt * 40;
+    if (sparkAcc > 1 && L.sVis > 0) {
+      const mo = project(magG, {}), n = Math.min(8, sparkAcc | 0); sparkAcc -= n;
+      spark(mo.x + rand(-6, 6), mo.y, n, Math.PI / 2 + (Math.random() < .5 ? -1 : 1) * 1.1, .7, 120, 260 + speed * 260, .8);
+      if (speed > 2) glow(mo.x, mo.y, 26 + speed * 6, .06);
+    }
     wellPose(L.sVis, g);
     if (L.blend < 1) {   // ease from where the hand had it onto the rails
       L.blend = Math.min(1, L.blend + dt / .1); const e = easeOut(L.blend);
@@ -526,6 +649,9 @@ function stepLoose(dt){
 }
 
 // ---------------------------------------------------------------- slide simulation
+// A shot cycles the slide on a fixed, fast curve (a real one is a blur: about 30 ms back, 55 ms home).
+// By hand, the slide is a spring-mass: hand force, recoil spring, hard stops.
+const CYC_B = .03, CYC_F = .055;
 function stepSlide(dt){
   if (dt <= 0) return;
   const n = 4, h = dt / n, held = grab && grab.type === 'slide';
@@ -534,18 +660,30 @@ function stepSlide(dt){
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
     grab.target = grab.x0 + ((mouse.x - grab.mx) * dx + (mouse.y - grab.my) * dy) / (len * len);
   }
+  let fireNow = false;
   for (let i = 0; i < n; i++) {
     const px = gun.x;
-    if (held) {
-      if (gun.locked && grab.target > .97) { gun.locked = false; S.click(0, 2600, .2); }
-      const tgt = clamp(grab.target, gun.locked ? .92 : -.02, 1.06);
-      gun.v += (1100 * (tgt - gun.x) - 60 * gun.v - 35) * h;
-    } else if (gun.locked) { gun.v = 0; gun.x += (.92 - gun.x) * Math.min(1, h * 40); continue; }
-    else gun.v += (-430 * (gun.x + .3) - 4 * gun.v) * h;
-    gun.x += gun.v * h;
-    if (gun.x >= 1) {
-      if (gun.v > 2) { const i2 = clamp(gun.v / 14, .2, 1); S.stopBack(i2); rec.vx += .8 * i2; shake = Math.max(shake, .15 * i2); }
-      gun.x = 1; gun.v = held ? 0 : -gun.v * .15;
+    if (gun.cycling) {
+      gun.ct += h;
+      gun.x = gun.ct < CYC_B ? easeOut(gun.ct / CYC_B) : 1 - easeIn(clamp((gun.ct - CYC_B) / CYC_F, 0, 1));
+      if (gun.ct >= CYC_B && !gun.peak) { gun.peak = true; gun.feedReady = true; if (gun.spent) { gun.spent = false; eject(false); } gun.hammer = 1; }
+      gun.v = (gun.x - px) / h;
+    } else {
+      if (held) {
+        if (gun.locked && grab.target > .97) { gun.locked = false; S.click(0, 2600, .2); }
+        const tgt = clamp(grab.target, gun.locked ? .92 : -.02, 1.06);
+        gun.v += (1100 * (tgt - gun.x) - 60 * gun.v - 35) * h;
+      } else if (gun.locked) { gun.v = 0; gun.x += (.92 - gun.x) * Math.min(1, h * 40); continue; }
+      else gun.v += (-430 * (gun.x + .3) - 4 * gun.v) * h;
+      gun.x += gun.v * h;
+      if (gun.x >= 1) {
+        if (gun.v > 2) {
+          const i2 = clamp(gun.v / 14, .2, 1), r = project(slideB, {});
+          S.stopBack(i2); rec.vx += .8 * i2; shake = Math.max(shake, .2 * i2);
+          spark(r.x, r.y, 6 + 10 * i2 | 0, -Math.PI / 2, 1.3, 100, 500 * i2);
+        }
+        gun.x = 1; gun.v = held ? 0 : -gun.v * .15;
+      }
     }
     // what the action does as it passes each point
     if (gun.x > px) {
@@ -557,8 +695,10 @@ function stepSlide(dt){
       if (gun.x >= .95) gun.feedReady = true;
     } else if (gun.x < px) {
       if (!held && px >= .92 && gun.x < .92 && gun.feedReady && gun.magIn && gun.magAmmo === 0) {
-        gun.locked = true; gun.x = .92; gun.v = 0; gun.feedReady = false; gun.cycling = false;
-        S.lockBack(); rec.vx += 1.2; shake = Math.max(shake, .3); updateHud(); continue;
+        gun.locked = true; gun.x = .92; gun.v = 0; gun.feedReady = false; gun.cycling = false; gun.queued = -1;
+        S.lockBack(); rec.vx += 1.2; shake = Math.max(shake, .35); updateHud();
+        const r = project(slideB, {}); spark(r.x, r.y, 10, -Math.PI / 2, 1.2, 120, 450);
+        continue;
       }
       if (px >= .55 && gun.x < .55 && gun.feedReady && gun.magIn && gun.magAmmo > 0) {
         gun.magAmmo--; gun.feeding = true; gun.feedReady = false; S.strip(); updateHud();
@@ -568,28 +708,41 @@ function stepSlide(dt){
       if (px > 0) {
         if (gun.feeding) { gun.chambered = true; gun.feeding = false; updateHud(); }
         gun.feedReady = false;
-        const i2 = clamp(-gun.v / 22, 0, 1);
+        const i2 = gun.cycling ? .55 : clamp(-gun.v / 22, 0, 1);
         if (i2 > .08) {
-          S.slam(gun.cycling ? i2 * .6 : i2);
-          if (!gun.cycling) { rec.vx -= 3.5 * i2; rec.vr += 3 * i2; shake = Math.max(shake, .45 * i2); punch = .5 * i2; freeze = Math.max(freeze, .035 * i2); }
+          S.slam(i2);
+          if (!gun.cycling) {           // you let it fly home: the whole gun jolts
+            rec.vx -= 3.5 * i2; rec.vr += 3.5 * i2; shake = Math.max(shake, .55 * i2); punch = .6 * i2; freeze = Math.max(freeze, .04 * i2);
+            const r = project(slideA, {}); spark(r.x, r.y, 8 + 14 * i2 | 0, -Math.PI / 2, 1.4, 150, 650 * i2); glow(r.x, r.y, 50, .08);
+          }
         }
-        gun.cycling = false;
+        if (gun.cycling && gun.queued >= 0 && now - gun.queued < .3) fireNow = true;
+        gun.cycling = false; gun.queued = -1;
       }
       gun.x = 0; if (gun.v < 0) gun.v = gun.v < -3 ? -gun.v * .06 : 0;
     }
   }
   if (held) {
-    S.friction(clamp(Math.abs(gun.v) * .03, 0, .2), 1300);
+    S.friction(clamp(Math.abs(gun.v) * .035, 0, .24), 1300 + gun.x * 600);
     tickAcc += Math.abs(gun.v) * dt;
-    if (tickAcc > .12) { tickAcc = 0; S.tick(.04); }
+    if (tickAcc > .12) { tickAcc = 0; S.tick(.05); }
+    // rails grinding: a few sparks off the back of the slide when it is yanked hard
+    if (Math.abs(gun.v) > 4 && Math.random() < Math.abs(gun.v) * dt * 6) {
+      const r = project(slideB, {}); spark(r.x, r.y, 2, -Math.PI / 2 + rand(-1, 1), .5, 80, 300, .7);
+    }
   }
+  if (fireNow) fire();
 }
 
 // ---------------------------------------------------------------- build
 function layout(){
-  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  // keep the pixel count sane on big retina screens (a 5K iMac would otherwise push 15M px a frame)
+  const dev = devicePixelRatio || 1, area = W * H;
+  dpr = clamp(Math.min(dev, Math.sqrt(5e6 / area)), 1, 2);
   for (const c of [cv2, pileCv]) { c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px'; }
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(W, H, false);
+  renderer.setPixelRatio(clamp(Math.min(dev, 1.5, Math.sqrt(3e6 / area)), 1, 1.5)); renderer.setSize(W, H, false);
+  initMotes();
   camera.aspect = W / H; camera.updateProjectionMatrix();
   tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); halfH = camera.position.z * tanHalf; kpx = halfH * 2 / H;
   const len = clamp(W * .24, 300, 540) * kpx;
@@ -626,19 +779,19 @@ async function build(){
   root.addEventListener('pointercancel', release);
   root.addEventListener('pointerleave', () => { if (!grab) mouse.in = false; });
   root.addEventListener('contextmenu', e => e.preventDefault());
-  root.hidden = false; root.classList.add('loading');
-
   renderer = new THREE.WebGLRenderer({canvas: cv3, antialias: true, alpha: true, powerPreference: 'high-performance'});
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+  renderer.localClippingEnabled = true;
   scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; pm.dispose();
   camera = new THREE.PerspectiveCamera(30, 1, .1, 100); camera.position.set(0, 0, 10);
   const key = new THREE.DirectionalLight(0xfff0dc, 1.8); key.position.set(-4, 6, 7); scene.add(key);
   const fill = new THREE.DirectionalLight(0xdfe6ff, .5); fill.position.set(5, -2, 4); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffd2a0, 2.2); rim.position.set(3, 4, -6); scene.add(rim);   // edge light so the black gun reads on the dark room
   flashLight = new THREE.PointLight(0xffa040, 0, 0, 2); scene.add(flashLight);
 
-  const gltf = await new GLTFLoader().loadAsync(new URL('../models/9mm.glb', import.meta.url).href);
+  const gltf = await gltfP;
   const src = gltf.scene; src.updateMatrixWorld(true);
   const meshes = []; src.traverse(o => o.isMesh && meshes.push(o));
   const pick = p => meshes.find(m => m.name.startsWith(p));
@@ -677,8 +830,10 @@ async function build(){
   magMesh = new THREE.Mesh(P.clip.geometry, P.clip.material);
   magMesh.position.set(-(cb.min.x + cb.max.x) / 2, -cb.min.y, -(cb.min.z + cb.max.z) / 2);
   magInner = new THREE.Group(); magInner.add(magMesh); magG.add(magInner); inner.add(magG);
+  wellPlane = new THREE.Plane();
 
   muzzle = new THREE.Object3D(); muzzle.position.set(cx, barrelY, rear > 0 ? sb.min.z : sb.max.z); inner.add(muzzle);
+  breech = new THREE.Object3D(); breech.position.set(cx, barrelY, muzzle.position.z + rear * gunLen * .6); inner.add(breech);
   const eb = bb(P.ejector);
   port = new THREE.Object3D(); port.position.set(cx, sb.max.y, (eb.min.z + eb.max.z) / 2); slideG.add(port);
   slideA = new THREE.Object3D(); slideA.position.set(cx, sb.max.y, ctr(P.slide).z); inner.add(slideA);
@@ -696,7 +851,12 @@ async function build(){
   // a magazine lying on its side on the floor, profile to camera
   rig.updateMatrixWorld(true);
   lyingQ = magG.getWorldQuaternion(new THREE.Quaternion()).premultiply(new THREE.Quaternion().setFromAxisAngle(Z, -Math.PI / 2));
-  if (/rgdebug/.test(location.search)) window.__rg = {P, magG, gun, rig, at: {mag: () => loose && project(loose.g, {}), mouth: () => project(magG, {}), slide: () => project(slideA, {})}};
+  const warmup = [makeMag(0), new THREE.Mesh(casingGeo, casingMat), new THREE.Mesh(tipGeo, tipMat)];
+  warmup.slice(1).forEach(m => scene.add(m));
+  try { await renderer.compileAsync(scene, camera); } catch (e) { renderer.compile(scene, camera); }
+  renderer.render(scene, camera);
+  warmup.forEach(m => scene.remove(m));
+  if (/rgdebug/.test(location.search)) window.__rg = {P, magG, gun, rig, pick: () => pickAt(), mouse, at: {mag: () => loose && project(loose.g, {}), mouth: () => project(magG, {}), slide: () => project(slideA, {})}};
   addEventListener('resize', () => { if (active) layout(); });
   addEventListener('keydown', e => {
     if (!active) return;
@@ -715,7 +875,7 @@ function pickAt(){
     if (Math.hypot(c.x - mouse.x, c.y - mouse.y) < 36) return 'mag';
   }
   if (gun.cycling) return null;
-  for (const oy of [0, -7, 7, -13, 13]) {      // the slide is a thin target: be generous around it
+  for (const oy of [0, 8, -6, 16, -12, 24]) {      // the slide is a thin target: be generous around it
     ndc.set(mouse.x / W * 2 - 1, -((mouse.y + oy) / H * 2 - 1)); ray.setFromCamera(ndc, camera);
     if (ray.intersectObject(P.slide, false).length) return 'slide';
   }
@@ -753,23 +913,26 @@ function release(){
 }
 function fire(){
   if (!active || leaving) return;
-  gun.trig = 1; tween(.14, e => gun.trig = 1 - e, easeOut, .05);
-  if (gun.hammer < 1) { S.click(0, 2400, .08); return; }                 // trigger is dead: hammer is down
-  if (!gun.chambered || gun.x > .02 || gun.locked) { gun.hammer = 0; S.dry(); return; }
-  gun.chambered = false; gun.spent = true; gun.hammer = 0; gun.cycling = true;
-  gun.v = 30;                                                             // the slide is blown back by the shot
-  rec.vr -= 15 + rand(0, 3); rec.vx += 5.5;
-  shake = Math.max(shake, .7); spread = 1; punch = .4; freeze = .02;
-  S.shot(); updateHud();
+  if (gun.cycling) { gun.queued = now; return; }           // pulled during the cycle: it goes as soon as it is back in battery
+  if (gun.x > .02 || gun.locked) return;                   // out of battery: the trigger is disconnected
+  const da = gun.hammer < 1;                               // hammer down: a longer, heavier double-action pull
+  gun.trig = 1; tween(da ? .2 : .12, e => gun.trig = 1 - e, easeOut, .04);
+  if (!gun.chambered) { gun.hammer = 0; S.dry(); return; }
+  gun.chambered = false; gun.spent = true; gun.hammer = 0; gun.cycling = true; gun.peak = false; gun.ct = 0; gun.queued = -1;
   rig.updateMatrixWorld(true);
-  const m = project(muzzle, {});
-  const dx = mouse.x - m.x, dy = mouse.y - m.y, len = Math.hypot(dx, dy) || 1;
-  bullets.push({x0: m.x, y0: m.y, x1: mouse.x, y1: mouse.y, dx: dx / len, dy: dy / len, len, t: 0, speed: 5200});
-  const ang = Math.atan2(dy, dx);
-  flashes.push({x: m.x, y: m.y, ang, t: now, s: rand(.85, 1.15),
-    spikes: [[0, rand(60, 90), 9], [rand(-.25, -.12), rand(30, 48), 5], [rand(.12, .25), rand(30, 48), 5], [-1.1, rand(16, 26), 5], [1.1, rand(16, 26), 5]]});
-  muzzle.getWorldPosition(flashLight.position); flashLight.position.z += .4; flashLight.intensity = 30;
-  for (let i = 0; i < 5; i++) puffs.push({x: m.x + Math.cos(ang) * rand(6, 30), y: m.y + Math.sin(ang) * rand(6, 30), vx: Math.cos(ang) * rand(30, 90), vy: rand(-60, -20), r: rand(6, 12), grow: rand(30, 60), life: 0, max: rand(.8, 1.4), col: 'rgba(150,145,140,.22)', drag: 1.5, g: -30, soft: true});
+  const r = barrelRay({});                                 // the bullet goes where the barrel points, not to the mouse
+  rec.vr -= 17 + rand(0, 4); rec.vx += 6;
+  shake = Math.max(shake, .8); spread = 1; punch = .55; glare = 1;
+  S.shot(); updateHud();
+  const len = edgeT(r.x0, r.y0, r.dx, r.dy);
+  bullets.push({x0: r.x0, y0: r.y0, dx: r.dx, dy: r.dy, len, t: 0, speed: 9000, power: 4, hits: rayHits(r.x0, r.y0, r.dx, r.dy, len)});
+  const ang = Math.atan2(r.dy, r.dx);
+  flashes.push({x: r.x0, y: r.y0, ang, t: now, s: rand(1.05, 1.35),
+    spikes: [[0, rand(80, 120), 11], [rand(-.25, -.12), rand(40, 60), 6], [rand(.12, .25), rand(40, 60), 6], [-1.1, rand(20, 32), 6], [1.1, rand(20, 32), 6]]});
+  spark(r.x0, r.y0, 18, ang, .35, 400, 1300, .7);
+  glow(r.x0, r.y0, 150, .09);
+  muzzle.getWorldPosition(flashLight.position); flashLight.position.z += .4; flashLight.intensity = 60;
+  for (let i = 0; i < 6; i++) puffs.push({x: r.x0 + r.dx * rand(6, 40), y: r.y0 + r.dy * rand(6, 40), vx: r.dx * rand(30, 110), vy: r.dy * rand(30, 110) + rand(-60, -20), r: rand(6, 13), grow: rand(30, 70), life: 0, max: rand(.8, 1.5), col: 'rgba(200,190,175,.2)', drag: 1.5, g: -30, soft: true});
 }
 
 // ---------------------------------------------------------------- HUD
@@ -809,8 +972,9 @@ function frame(ms){
     rig.updateMatrixWorld(true);
     const p = project(rig, {}), t = project(aimTip, {});
     const err = wrap(Math.atan2(mouse.y - p.y, mouse.x - p.x) - Math.atan2(t.y - p.y, t.x - p.x));
-    aimZ = clamp(aimZ - err * Math.min(1, dt * 22), -1.15, 1.15);
-  }
+    aimV += (-err * 300 - aimV * 27) * dt;          // the gun has weight: it swings onto the mouse and settles
+    aimZ = clamp(aimZ + aimV * dt, -1.15, 1.15);
+  } else aimV *= Math.exp(-dt * 10);
   aim.rotation.z = lerp(aimZ, -.2, pose);
   const sway = RM ? 0 : 1, hand = grab && grab.type === 'slide' ? gun.x : 0;
   kick.rotation.set(-.18 * pose + Math.sin(now * 1.3) * .01 * sway, 0, rec.r * .06 + Math.sin(now * .9) * .012 * sway - hand * .03);
@@ -826,16 +990,21 @@ function frame(ms){
   triggerP.rotation.x = -rear * .32 * gun.trig;
   stopMesh.position.y = gun.locked ? .03 : 0;
   magMesh.visible = gun.magIn;
-  flashLight.intensity *= Math.exp(-rdt * 60);
+  flashLight.intensity *= Math.exp(-rdt * 45);
+  glare = Math.max(0, glare - rdt * 9);
 
   shake = Math.max(0, shake - rdt * 4); punch = Math.max(0, punch - rdt * 5);
   const sh = RM ? 0 : shake * shake;
   camera.position.set((Math.random() - .5) * .05 * sh, (Math.random() - .5) * .05 * sh, 10 - punch * .12);
   root.style.transform = sh > .01 ? `translate(${((Math.random() - .5) * 8 * sh).toFixed(1)}px,${((Math.random() - .5) * 8 * sh).toFixed(1)}px)` : '';
 
-  stepBullets(dt); stepShards(dt); stepPuffs(dt); stepLetters(dt); stepBodies(dt);
+  stepBullets(dt); stepShards(dt); stepPuffs(dt); stepLetters(dt); stepBodies(dt); stepSparks(dt);
   if (!grab && !(gun.enter > .02)) hover = pickAt();
   renderer.render(scene, camera);
+  if (pose < .5 && gun.enter < .02) {               // laser: from the muzzle down the barrel to whatever it touches
+    const r = barrelRay(laser || {}), end = edgeT(r.x0, r.y0, r.dx, r.dy), t = rayHits(r.x0, r.y0, r.dx, r.dy, end, true);
+    r.x1 = r.x0 + r.dx * t; r.y1 = r.y0 + r.dy * t; laser = r;
+  } else laser = null;
   draw2D();
   const h = stateHint();
   if (h !== lastHint) { lastHint = h; hintEl.textContent = h; }
@@ -843,23 +1012,34 @@ function frame(ms){
 
 // ---------------------------------------------------------------- open / close
 let lockedScroll = '';
-export async function open(ac){
-  if (active) return;
-  try { S.init(ac); } catch (e) {}
-  if (scrollY > 0) scrollTo({top: 0, behavior: 'instant'});
-  lockedScroll = document.documentElement.style.overflow;
-  document.documentElement.style.overflow = 'hidden';
-  if (!built) await build(); else { root.hidden = false; layout(); }
-  active = true; leaving = false;
+export const isOpen = () => active || opening;
+// the portal (portal.js) is already playing when this is called; it covers the page while we load
+export async function open(ac, gate){
+  if (active || opening) return;
+  opening = true; portal = gate || null;
+  try {
+    try { S.init(ac); } catch (e) {}
+    if (portal) await portal.covered;
+    if (scrollY > 0) scrollTo({top: 0, behavior: 'instant'});
+    lockedScroll = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    if (!built) await build();
+    if (portal) await portal.reveal();              // flash: the site is now the dark range
+  } catch (e) { opening = false; document.documentElement.style.overflow = lockedScroll; throw e; }
+  opening = false;
+  root.hidden = false; layout();
+  active = true; leaving = false; window.__rangeOpen = true;
   root.classList.remove('loading', 'leaving');
   pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.clearRect(0, 0, pileCv.width, pileCv.height);
-  shards = []; puffs = []; bullets = []; flashes = [];
+  shards = []; puffs = []; bullets = []; flashes = []; sparks = []; glows = [];
   splitText();
-  Object.assign(gun, {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered: false, spent: false, locked: false, feedReady: false, feeding: false, cycling: false, enter: 1});
-  rec.r = rec.vr = rec.x = rec.vx = 0; aimZ = -.1; pose = 1; grab = null; hover = null;
+  Object.assign(gun, {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered: false, spent: false, locked: false, feedReady: false, feeding: false, cycling: false, peak: false, ct: 0, queued: -1, enter: 1});
+  rec.r = rec.vr = rec.x = rec.vx = 0; aimZ = -.1; aimV = 0; pose = 1; grab = null; hover = null; laser = null;
   updateHud(); lastHint = ''; hintEl.textContent = '';
   last = performance.now() / 1000; cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
-  await tween(.75, e => gun.enter = 1 - e, easeOut);
+  S.slam(.5);
+  await tween(.6, e => gun.enter = 1 - e, easeOut);
+  shake = .4; S.magHit(.4);
   spawnMag();
 }
 export async function close(){
@@ -867,13 +1047,13 @@ export async function close(){
   leaving = true; grab = null; S.friction(0); clearTimeout(spawnTimer);
   root.classList.add('leaving');
   await tween(.45, e => gun.enter = e, easeIn);
-  active = false;
+  active = false; window.__rangeOpen = false;
+  if (portal) portal.leave().then(() => {}); 
+  await new Promise(r => setTimeout(r, portal ? 520 : 0));   // the light comes back over the page first
   restoreText();
   for (const b of bodies) scene.remove(b.m); bodies.length = 0;
   if (loose) { scene.remove(loose.g); loose = null; }
-  setTimeout(() => {
-    cancelAnimationFrame(raf); root.hidden = true; root.style.transform = '';
-    document.documentElement.style.overflow = lockedScroll;
-  }, 350);
+  cancelAnimationFrame(raf); root.hidden = true; root.style.transform = '';
+  document.documentElement.style.overflow = lockedScroll;
 }
-export function toggle(ac){ return active ? close() : open(ac); }
+export function toggle(ac, gate){ return active ? close() : open(ac, gate); }
