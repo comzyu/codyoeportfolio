@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import * as EN from './enemies.js?v=3';
 
 // start fetching the model the moment this module is imported (the button is hovered)
 const gltfP = new GLTFLoader().loadAsync(new URL('../models/9mm.glb', import.meta.url).href);
@@ -45,7 +46,8 @@ const gun = {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered
   locked: false, feedReady: false, feeding: false, cycling: false, peak: false, ct: 0, queued: -1, enter: 1};
 const rec = {r: 0, vr: 0, x: 0, vx: 0};
 let pose = 1, aimZ = -.1, aimV = 0, shake = 0, punch = 0, spread = 0, tickAcc = 0, glare = 0, sparkAcc = 0;
-let laser = null;
+let laser = null, reveal = null, squad = null, kills = 0, hurt = 0, killsEl, steps = {fired: false, wave: 0};
+const wave = {on: false, next: 0};
 let grab = null, hover = null, loose = null, spawnTimer = 0;
 const mouse = {x: 0, y: 0, in: false};
 
@@ -63,25 +65,40 @@ function runTweens(){
 }
 
 // ---------------------------------------------------------------- sound (all synthesised)
+// Everything goes through a saturating stage (tanh) before the compressor, so hits clip and grind
+// like a raw recording instead of ringing like clean synth tones. Mechanical sounds sit low-mid
+// (300 Hz to 2 kHz, where steel parts actually thunk), not up in the keyboard-click range.
 const S = {
-  ac: null, out: null, verb: null, noise: null, fric: null,
+  ac: null, out: null, verb: null, echo: null, noise: null, fric: null, hard: null,
   init(ac){
     if (this.ac || !ac) return;
     const A = this.ac = ac;
     const comp = A.createDynamicsCompressor();
-    comp.threshold.value = -12; comp.ratio.value = 5; comp.attack.value = .002; comp.connect(A.destination);
-    this.out = A.createGain(); this.out.gain.value = .6; this.out.connect(comp);
-    const len = A.sampleRate * 1.2, ir = A.createBuffer(2, len, A.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.5); }
+    comp.threshold.value = -14; comp.knee.value = 6; comp.ratio.value = 6; comp.attack.value = .001; comp.release.value = .12; comp.connect(A.destination);
+    const curve = k => { const c = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const x = i / 1023.5 - 1; c[i] = Math.tanh(x * k) / Math.tanh(k); } return c; };
+    const sat = A.createWaveShaper(); sat.curve = curve(2.2); sat.oversample = '2x'; sat.connect(comp);
+    this.hard = curve(6);
+    this.out = A.createGain(); this.out.gain.value = .62; this.out.connect(sat);
+    // a dark 2.4 s room: noise with a falling low-pass, so the tail rumbles instead of hissing
+    const len = A.sampleRate * 2.4 | 0, ir = A.createBuffer(2, len, A.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c); let y = 0;
+      for (let i = 0; i < len; i++) { const k = i / len, a = .9 - .82 * k; y += a * ((Math.random() * 2 - 1) - y); d[i] = y * Math.pow(1 - k, 2.4); }
+    }
     const conv = A.createConvolver(); conv.buffer = ir;
-    this.verb = A.createGain(); this.verb.gain.value = .3; this.verb.connect(conv); conv.connect(this.out);
+    this.verb = A.createGain(); this.verb.gain.value = .42; this.verb.connect(conv); conv.connect(this.out);
+    // slapback off the walls
+    const dl = A.createDelay(1), fb = A.createGain(), lp = A.createBiquadFilter();
+    dl.delayTime.value = .105; fb.gain.value = .28; lp.type = 'lowpass'; lp.frequency.value = 1400;
+    this.echo = A.createGain(); this.echo.gain.value = .5;
+    this.echo.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(this.out);
     const nb = A.createBuffer(1, A.sampleRate * 2, A.sampleRate), nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     this.noise = nb;
     // friction voice: always running, its level follows how fast metal is sliding on metal
     const src = A.createBufferSource(), fl = A.createBiquadFilter(), g = A.createGain(), fl2 = A.createBiquadFilter();
-    src.buffer = nb; src.loop = true; fl.type = 'bandpass'; fl.frequency.value = 1800; fl.Q.value = 1.6;
-    fl2.type = 'highpass'; fl2.frequency.value = 500; g.gain.value = 0;
+    src.buffer = nb; src.loop = true; fl.type = 'bandpass'; fl.frequency.value = 1100; fl.Q.value = 2.2;
+    fl2.type = 'highpass'; fl2.frequency.value = 300; g.gain.value = 0;
     src.connect(fl); fl.connect(fl2); fl2.connect(g); g.connect(this.out); src.start();
     this.fric = {fl, g};
   },
@@ -89,76 +106,108 @@ const S = {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a);
     g.gain.exponentialRampToValueAtTime(.0001, t + a + d);
   },
-  n({t = 0, type = 'bandpass', f = 1000, f2, q = 1, gain = .5, a = .001, d = .1, wet = 0}){
+  n({t = 0, type = 'bandpass', f = 1000, f2, q = 1, gain = .5, a = .001, d = .1, wet = 0, echo = 0, dest}){
     if (!this.ac || gain <= 0) return;
     const A = this.ac, T = A.currentTime + t, src = A.createBufferSource(), fl = A.createBiquadFilter(), g = A.createGain();
     src.buffer = this.noise; fl.type = type; fl.frequency.setValueAtTime(f, T); fl.Q.value = q;
     if (f2) fl.frequency.exponentialRampToValueAtTime(f2, T + a + d);
     this.env(g, T, gain, a, d);
-    src.connect(fl); fl.connect(g); g.connect(this.out);
+    src.connect(fl); fl.connect(g); g.connect(dest || this.out);
     if (wet) { const w = A.createGain(); w.gain.value = wet; g.connect(w); w.connect(this.verb); }
+    if (echo) { const w = A.createGain(); w.gain.value = echo; g.connect(w); w.connect(this.echo); }
     src.start(T, Math.random() * 1.5); src.stop(T + a + d + .05);
   },
-  o({t = 0, type = 'sine', f = 200, f2, gain = .5, a = .001, d = .1, wet = 0}){
+  o({t = 0, type = 'sine', f = 200, f2, gain = .5, a = .001, d = .1, wet = 0, dest}){
     if (!this.ac || gain <= 0) return;
     const A = this.ac, T = A.currentTime + t, os = A.createOscillator(), g = A.createGain();
     os.type = type; os.frequency.setValueAtTime(f, T);
     if (f2) os.frequency.exponentialRampToValueAtTime(f2, T + a + d);
     this.env(g, T, gain, a, d);
-    os.connect(g); g.connect(this.out);
+    os.connect(g); g.connect(dest || this.out);
     if (wet) { const w = A.createGain(); w.gain.value = wet; g.connect(w); w.connect(this.verb); }
     os.start(T); os.stop(T + a + d + .05);
   },
-  // a struck steel part: inharmonic partials (free-bar modes) that ring and die fast, plus a hard transient
-  metal(t, f, gain, d, wet = .12){
-    const R = [1, 2.76, 5.4, 8.93, 13.3];
-    R.forEach((r, i) => this.o({t, f: f * r * rand(.992, 1.008), gain: gain * Math.pow(.55, i), d: d * Math.pow(.72, i), wet}));
-    this.n({t, type: 'highpass', f: 3500, gain: gain * .7, d: .006});
+  // a hard-clipped bus for one loud event; it disconnects itself afterwards
+  dirty(life = 2){
+    const A = this.ac, b = A.createGain(), sh = A.createWaveShaper();
+    sh.curve = this.hard; sh.oversample = '2x'; b.connect(sh); sh.connect(this.out);
+    setTimeout(() => { b.disconnect(); sh.disconnect(); }, life * 1000);
+    return b;
   },
+  // struck steel: low inharmonic modes that die fast, a gritty band of noise and a dull body thunk
+  metal(t, f, gain, d, wet = .15){
+    f *= .55;
+    [1, 2.76, 5.4, 8.93].forEach((r, i) => this.o({t, f: f * r * rand(.99, 1.01), gain: gain * Math.pow(.5, i), d: d * Math.pow(.7, i), wet}));
+    this.n({t, type: 'bandpass', f: f * 2.3, q: 5, gain: gain * .7, d: d * .45});
+    this.n({t, type: 'lowpass', f: 2200, gain: gain * .9, d: .008});
+  },
+  // a mechanical clack: chunky mid noise and a short low thunk, not a tick
   click(t = 0, f = 3000, gain = .35){
-    this.n({t, type: 'highpass', f: 2500, gain: gain * .8, d: .01});
-    this.n({t, type: 'bandpass', f, q: 24, gain: gain * 1.5, d: .045});
+    this.n({t, type: 'bandpass', f: f * .45, q: 2.6, gain: gain * 1.3, d: .028});
+    this.n({t, type: 'lowpass', f: 900, gain: gain * .9, d: .02});
+    this.o({t, f: 210, f2: 95, gain: gain * .45, d: .03});
   },
   friction(level, f){
     if (!this.fric) return;
     const T = this.ac.currentTime;
     this.fric.g.gain.setTargetAtTime(level, T, .025);
-    if (f) this.fric.fl.frequency.setTargetAtTime(f, T, .04);
+    if (f) this.fric.fl.frequency.setTargetAtTime(f * .7, T, .04);
   },
-  tick(g = .08){ this.click(0, rand(3800, 5200), g); },
+  tick(g = .08){ this.n({type: 'bandpass', f: rand(1300, 2000), q: 3.5, gain: g * 1.6, d: .018}); this.n({type: 'lowpass', f: 600, gain: g, d: .012}); },
   shot(){
-    this.n({type: 'highpass', f: 5000, gain: .6, d: .025});                  // supersonic crack
-    this.n({type: 'bandpass', f: 1700, q: .7, gain: 1.2, d: .11, wet: .8});  // blast
-    this.n({type: 'lowpass', f: 4200, f2: 200, q: .8, gain: 1, d: .5, wet: 1.1}); // room tail
-    this.o({f: 150, f2: 36, gain: 1.1, d: .24});                              // chest thump
-    this.o({t: .004, type: 'triangle', f: 62, f2: 30, gain: .7, d: .35});      // sub
-    this.metal(.012, 1150, .18, .05);                                          // the slide slapping back
+    if (!this.ac) return;
+    const b = this.dirty(2.5);
+    this.n({type: 'highpass', f: 700, gain: 2.4, a: .0004, d: .014, dest: b, echo: .5});           // the crack
+    this.n({type: 'lowpass', f: 3600, f2: 240, q: .7, gain: 2.2, a: .001, d: .22, dest: b, wet: .9, echo: .8}); // the blast
+    this.o({f: 128, f2: 36, gain: 2.4, d: .3, dest: b});                                            // the thump in your chest
+    this.o({type: 'triangle', f: 56, f2: 25, gain: 1.4, d: .6, dest: b});                           // sub
+    this.n({t: .008, type: 'bandpass', f: 520, f2: 140, q: .6, gain: .8, a: .01, d: 1.3, wet: 1.4}); // the room rumbling after
+    this.metal(.012, 900, .4, .08); this.click(.016, 2600, .45);                                     // the slide slamming back and forward
   },
-  stopBack(i){ this.metal(0, 760, .32 * i, .07); this.o({f: 180, f2: 100, gain: .25 * i, d: .04}); },
+  enemyShot(pan = 0, dist = 1){
+    if (!this.ac) return;
+    const A = this.ac, b = this.dirty(2), p = A.createStereoPanner(); p.pan.value = clamp(pan, -1, 1);
+    const g = A.createGain(); g.gain.value = .55 / dist; b.disconnect(); b.connect(g); g.connect(p);
+    const sh = A.createWaveShaper(); sh.curve = this.hard; p.connect(sh); sh.connect(this.out);
+    setTimeout(() => { p.disconnect(); sh.disconnect(); g.disconnect(); }, 2000);
+    this.n({type: 'lowpass', f: 1800, f2: 200, gain: 2, a: .001, d: .25, dest: b, wet: 1.3, echo: .9});
+    this.o({f: 90, f2: 34, gain: 1.6, d: .3, dest: b});
+    // the round going past your head
+    this.n({t: .04, type: 'bandpass', f: 5200, f2: 700, q: 3, gain: .35, a: .02, d: .16});
+  },
+  hitBody(){ this.n({type: 'lowpass', f: 700, gain: 1.1, d: .07}); this.o({f: 105, f2: 50, gain: 1, d: .11}); this.n({type: 'bandpass', f: 1500, q: 1.2, gain: .35, d: .035}); },
+  hitHead(){ this.hitBody(); this.metal(0, 3200, .38, .16, .3); this.n({type: 'highpass', f: 2500, gain: .3, d: .02}); },
+  kill(){ this.o({t: .02, type: 'triangle', f: 880, gain: .16, d: .18}); this.o({t: .09, type: 'triangle', f: 1318, gain: .14, d: .3}); },
+  thud(i = 1){ this.o({f: 72, f2: 34, gain: 1.1 * i, d: .3}); this.n({type: 'lowpass', f: 500, f2: 120, gain: .9 * i, d: .16}); this.n({t: .01, type: 'bandpass', f: 900, q: 1, gain: .2 * i, d: .05}); },
+  take(){ this.n({type: 'bandpass', f: 300, f2: 2600, q: 1, gain: .3, a: .15, d: .25}); this.metal(.32, 700, .4, .1); this.click(.33, 2600, .4); },
+  stopBack(i){ this.metal(0, 760, .4 * i, .08); this.o({f: 160, f2: 80, gain: .45 * i, d: .05}); },
   slam(i){
-    this.metal(0, 540, .62 * i, .15, .25); this.metal(.003, 1330, .3 * i, .08);
-    this.o({f: 125, f2: 58, gain: .65 * i, d: .09}); this.n({type: 'lowpass', f: 1800, gain: .4 * i, d: .03});
-    this.click(.002, 2900, .22 * i);
+    const b = this.dirty(1);
+    this.metal(0, 560, .7 * i, .16, .3); this.metal(.003, 1300, .3 * i, .08);
+    this.o({f: 118, f2: 52, gain: 1.1 * i, d: .1, dest: b}); this.n({type: 'lowpass', f: 1600, gain: .9 * i, d: .035, dest: b});
+    this.click(.002, 2900, .35 * i);
   },
-  hammerCock(){ this.click(0, 3600, .32); this.metal(0, 2600, .12, .03); },
-  strip(){ this.n({type: 'bandpass', f: 2400, q: 3, gain: .16, a: .004, d: .05}); this.metal(.01, 1750, .08, .04); },
-  lockBack(){ this.metal(0, 880, .45, .1, .2); this.click(0, 2300, .3); },
+  hammerCock(){ this.click(0, 3000, .45); this.metal(0, 2300, .16, .035); },
+  strip(){ this.n({type: 'bandpass', f: 1500, q: 2.4, gain: .3, a: .004, d: .06}); this.metal(.01, 1500, .12, .05); },
+  lockBack(){ this.metal(0, 880, .55, .12, .25); this.click(0, 2300, .45); this.o({f: 140, f2: 70, gain: .5, d: .07}); },
   magSeat(){
-    this.o({f: 150, f2: 72, gain: .75, d: .09}); this.n({type: 'lowpass', f: 1000, gain: .65, d: .05});
-    this.metal(.012, 2300, .42, .05); this.metal(.012, 900, .25, .1, .2); this.click(.013, 3100, .32);
+    const b = this.dirty(1);
+    this.o({f: 140, f2: 62, gain: 1.3, d: .1, dest: b}); this.n({type: 'lowpass', f: 1100, gain: 1, d: .05, dest: b});
+    this.metal(.012, 2100, .5, .06); this.metal(.012, 900, .35, .12, .25); this.click(.013, 3000, .5);
   },
-  magRelease(){ this.click(0, 2000, .38); this.metal(0, 1500, .16, .05); this.n({t: .01, type: 'bandpass', f: 1300, q: 2.5, gain: .14, a: .01, d: .08}); },
-  magHit(i){ this.metal(0, 420, .5 * i, .17, .2); this.n({type: 'lowpass', f: 650, gain: .45 * i, d: .06}); },
-  grabSlide(){ this.n({type: 'bandpass', f: 900, q: 2, gain: .12, d: .03}); },
-  grabMag(){ this.metal(0, 1250, .1, .04); },
-  dry(){ this.click(0, 3600, .38); this.metal(0, 2800, .16, .03); },
-  ping(t, g, lo = 1){ const f = rand(4800, 7200) * lo; this.o({t, f, gain: g, d: .22}); this.o({t, f: f * 2.76, gain: g * .35, d: .09}); },
-  casing(i = 1, lo = 1){ this.ping(0, .11 * i, lo); this.ping(rand(.09, .14), .05 * i, lo); this.ping(rand(.2, .26), .025 * i, lo); },
+  magRelease(){ this.click(0, 2000, .5); this.metal(0, 1500, .22, .06); this.n({t: .01, type: 'bandpass', f: 900, q: 2, gain: .2, a: .01, d: .09}); },
+  magHit(i){ this.metal(0, 480, .6 * i, .2, .25); this.n({type: 'lowpass', f: 650, gain: .7 * i, d: .07}); this.o({f: 90, f2: 50, gain: .5 * i, d: .08}); },
+  grabSlide(){ this.n({type: 'bandpass', f: 700, q: 2, gain: .22, d: .035}); },
+  grabMag(){ this.metal(0, 1200, .16, .05); },
+  dry(){ this.click(0, 3200, .5); this.metal(0, 2600, .18, .035); },
+  ping(t, g, lo = 1){ const f = rand(3600, 5200) * lo; this.o({t, f, gain: g, d: .2}); this.o({t, f: f * 2.76, gain: g * .3, d: .08}); this.n({t, type: 'bandpass', f: f * .5, q: 3, gain: g * .6, d: .02}); },
+  casing(i = 1, lo = 1){ this.ping(0, .13 * i, lo); this.ping(rand(.09, .14), .06 * i, lo); this.ping(rand(.2, .26), .03 * i, lo); },
   shatter(big){
-    this.n({type: 'bandpass', f: big ? 900 : 1600, q: .8, gain: big ? .7 : .45, d: big ? .22 : .12, wet: .4});
-    for (let i = 0; i < (big ? 9 : 4); i++) this.n({t: rand(0, big ? .28 : .14), type: 'highpass', f: rand(3000, 7000), gain: rand(.05, .14), d: .012});
+    this.n({type: 'bandpass', f: big ? 700 : 1200, q: .8, gain: big ? .9 : .6, d: big ? .24 : .13, wet: .4});
+    this.o({f: big ? 90 : 130, f2: 50, gain: big ? .7 : .4, d: .1});
+    for (let i = 0; i < (big ? 9 : 4); i++) this.n({t: rand(0, big ? .28 : .14), type: 'bandpass', f: rand(1800, 4500), q: 2, gain: rand(.06, .16), d: .015});
   },
-  paper(){ this.n({type: 'lowpass', f: 1300, gain: .35, d: .06}); this.n({type: 'highpass', f: 4500, gain: .12, d: .02}); }
+  paper(){ this.n({type: 'lowpass', f: 1100, gain: .5, d: .06}); this.o({f: 120, f2: 60, gain: .4, d: .06}); }
 };
 
 // ---------------------------------------------------------------- letters
@@ -312,6 +361,26 @@ function hitLetter(b, c){
   shake = Math.max(shake, c.script ? .8 : .45);
   b.power -= c.script ? 2 : 1;
 }
+// a man down range: a body hit staggers him, two put him down, one in the head does it at once
+function hitEnemy(b, h){
+  const px = b.x0 + b.dx * b.t, py = b.y0 + b.dy * b.t, head = h.part === 'head';
+  b.power = 0;
+  const killed = squad.hit(h.e, h.part);
+  head ? S.hitHead() : S.hitBody();
+  for (let i = 0; i < 14; i++) {
+    const a = Math.atan2(b.dy, b.dx) + rand(-.9, .9), sp = rand(60, 420);
+    puffs.push({x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, r: rand(.8, 2.4), grow: 0, life: 0, max: rand(.25, .6), col: '#5b5048', drag: 3, g: 700});
+  }
+  smokeAt(px, py, b.dx * 60, -20, 6, 40, .7, .25);
+  if (head) spark(px, py, 8, Math.atan2(b.dy, b.dx), .8, 150, 600, .6);
+  marks.push({x: px, y: py, life: 0, kill: killed, head});
+  shake = Math.max(shake, killed ? .55 : .35);
+  if (killed) {
+    S.kill(); kills++; killsEl.textContent = kills;
+    popups.push({x: px, y: py - 18, life: 0, text: head ? 'Headshot' : 'Down'});
+    if (head) freeze = Math.max(freeze, .05);
+  }
+}
 // nothing stopped it: it hits the wall at the edge of the room
 function hitWall(b){
   const px = b.x0 + b.dx * b.len, py = b.y0 + b.dy * b.len;
@@ -330,6 +399,47 @@ function spark(x, y, n, ang, spreadA, vmin, vmax, life = 1){
   if (sparks.length > 700) sparks.splice(0, sparks.length - 700);
 }
 function glow(x, y, r, max){ glows.push({x, y, r, life: 0, max}); }
+
+// gun smoke: soft sprites that billow out, slow down, rise and curl. Each shot also heats the barrel,
+// and a hot barrel trails a thin wisp from the muzzle that follows the gun for a few seconds.
+let smoke = [], smokeHeat = 0, puffImg = null, marks = [], popups = [];
+function puffSprite(){
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(236,230,220,1)'); gr.addColorStop(.45, 'rgba(222,214,202,.42)'); gr.addColorStop(1, 'rgba(210,200,188,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c;
+}
+function smokeAt(x, y, vx, vy, r, grow, max, a){
+  smoke.push({x, y, vx, vy, r, grow, life: 0, max, a, ph: rand(0, 7)});
+  if (smoke.length > 420) smoke.splice(0, smoke.length - 420);
+}
+function stepSmoke(dt){
+  for (let i = smoke.length - 1; i >= 0; i--) {
+    const p = smoke[i]; p.life += dt;
+    if (p.life > p.max) { smoke.splice(i, 1); continue; }
+    const dr = Math.exp(-2.2 * dt); p.vx *= dr; p.vy = p.vy * dr - 38 * dt;
+    p.vx += Math.sin(p.y * .018 + now * 1.3 + p.ph) * 34 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.grow * dt; p.grow *= Math.exp(-.9 * dt);
+  }
+  if (smokeHeat > .04 && muzzle && !reveal) {        // the hot barrel
+    smokeHeat = Math.max(0, smokeHeat - dt * .5);
+    if (Math.random() < Math.min(1, smokeHeat * 30 * dt * 3)) {
+      const m = project(muzzle, {});
+      smokeAt(m.x + rand(-2, 2), m.y - 2, rand(-8, 8), rand(-55, -30), rand(2, 4), rand(12, 22), rand(1.4, 2.6), .07 * Math.min(1, smokeHeat));
+    }
+  }
+  for (let i = marks.length - 1; i >= 0; i--) if ((marks[i].life += dt) > .32) marks.splice(i, 1);
+  for (let i = popups.length - 1; i >= 0; i--) if ((popups[i].life += dt) > 1.1) popups.splice(i, 1);
+  hurt = Math.max(0, hurt - dt * 2.5);
+}
+function drawSmoke(){
+  for (const p of smoke) {
+    const k = p.life / p.max;
+    ctx.globalAlpha = p.a * Math.pow(1 - k, 1.5) * Math.min(1, p.life * 14);
+    ctx.drawImage(puffImg, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+  }
+  ctx.globalAlpha = 1;
+}
 function stepSparks(dt){
   const dr = Math.exp(-2.2 * dt);
   for (let i = sparks.length - 1; i >= 0; i--) {
@@ -392,7 +502,8 @@ function stepBullets(dt){
     const b = bullets[i]; b.t += dt * b.speed;
     while (b.hits.length && b.hits[0].t <= b.t && b.power > 0) {
       const h = b.hits.shift(), t = b.t; b.t = h.t;
-      if (h.c.alive) hitLetter(b, h.c);
+      if (h.e) hitEnemy(b, h);
+      else if (h.c.alive) hitLetter(b, h.c);
       if (b.power <= 0) { b.len = b.t; b.dead = true; }
       b.t = Math.max(t, b.t);
     }
@@ -451,6 +562,7 @@ function draw2D(){
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  drawSmoke();
   // sparks and hot glows
   ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
   for (const g of glows) {
@@ -466,6 +578,26 @@ function draw2D(){
   }
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   if (glare > 0) { ctx.fillStyle = `rgba(255,214,160,${glare * .16})`; ctx.fillRect(0, 0, W, H); }
+  if (hurt > 0) {                                     // being shot at: the edges flash red
+    const gr = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .35, W / 2, H / 2, Math.max(W, H) * .75);
+    gr.addColorStop(0, 'rgba(200,20,10,0)'); gr.addColorStop(1, `rgba(200,20,10,${hurt * .4})`);
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.lineCap = 'round';
+  for (const m of marks) {                            // hit markers: white for a hit, red for a kill
+    const k = m.life / .32, s = (m.kill ? 13 : 9) * (1 + (1 - k) * .4), g = 5;
+    ctx.globalAlpha = 1 - k * k; ctx.strokeStyle = m.kill ? '#ff3b2a' : '#fff'; ctx.lineWidth = m.kill ? 2.6 : 2;
+    ctx.beginPath();
+    for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(m.x + ax * g, m.y + ay * g); ctx.lineTo(m.x + ax * s, m.y + ay * s); }
+    ctx.stroke();
+  }
+  ctx.textAlign = 'center'; ctx.font = '600 15px Geist, system-ui, sans-serif';
+  for (const p of popups) {
+    const k = p.life / 1.1;
+    ctx.globalAlpha = k < .7 ? 1 : 1 - (k - .7) / .3; ctx.fillStyle = p.text === 'Headshot' ? '#ff5a3c' : '#f3e9d8';
+    ctx.fillText(p.text, p.x, p.y - k * 40);
+  }
+  ctx.textAlign = 'left'; ctx.globalAlpha = 1;
 
   if (!mouse.in) return;
   const mx = mouse.x, my = mouse.y, ink = 'rgba(255,246,232,';
@@ -473,7 +605,7 @@ function draw2D(){
     ctx.strokeStyle = ink + '.85)'; ctx.lineWidth = 1.5;
     ctx.fillStyle = grab ? ink + '.16)' : ink + '.05)';
     ctx.beginPath(); ctx.arc(mx, my, grab ? 11 : 15, 0, 7); ctx.fill(); ctx.stroke();
-    const label = grab ? '' : hover === 'slide' ? 'Pull back' : 'Grab';
+    const label = grab ? '' : hover === 'slide' ? 'Pull back' : hover === 'gun' ? 'Take it' : 'Grab';
     if (label) { ctx.font = '500 12px Geist, system-ui, sans-serif'; ctx.fillStyle = ink + '.8)'; ctx.fillText(label, mx + 20, my + 4); }
   } else {                 // just a small mark for the hand; the laser does the aiming
     ctx.strokeStyle = ink + '.45)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(mx, my, 4, 0, 7); ctx.stroke();
@@ -746,7 +878,7 @@ function layout(){
   camera.aspect = W / H; camera.updateProjectionMatrix();
   tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); halfH = camera.position.z * tanHalf; kpx = halfH * 2 / H;
   const len = clamp(W * .24, 300, 540) * kpx;
-  rig.scale.setScalar(len / gunLen);
+  rig.scale.setScalar(len / gunLen); rig.userData.scale = len / gunLen;
   rig.userData.home = screenToWorld(W * .8, H * .56, new THREE.Vector3());
   if (loose) loose.g.scale.setScalar(rig.scale.x);
   if (chars.length) measure();
@@ -758,14 +890,15 @@ async function build(){
     <canvas class="rg-pile"></canvas><canvas class="rg-3d"></canvas><canvas class="rg-2d"></canvas>
     <div class="rg-hud">
       <button class="rg-close" type="button">Put away <kbd>Esc</kbd></button>
-      <p class="rg-hint">Loading the range…</p>
+      <p class="rg-hint off" aria-live="polite"></p>
+      <div class="rg-kills"><b>0</b><span>down</span></div>
       <div class="rg-ammo"><b>0</b><span class="rg-ch"></span><i class="rg-pips"></i></div>
-      <p class="rg-credit">9 mm model by Slava Zemlyanik</p>
+      <p class="rg-credit">9 mm by Slava Zemlyanik · Enemy by DJMaesen, CC BY 4.0</p>
     </div>`;
   document.body.append(root);
   [pileCv, cv3, cv2] = root.querySelectorAll('canvas');
   ctx = cv2.getContext('2d'); pctx = pileCv.getContext('2d');
-  ammoEl = root.querySelector('.rg-ammo b'); chamberEl = root.querySelector('.rg-ch'); pipsEl = root.querySelector('.rg-pips'); hintEl = root.querySelector('.rg-hint');
+  ammoEl = root.querySelector('.rg-ammo b'); chamberEl = root.querySelector('.rg-ch'); pipsEl = root.querySelector('.rg-pips'); hintEl = root.querySelector('.rg-hint'); killsEl = root.querySelector('.rg-kills b');
   pipsEl.innerHTML = '<i></i>'.repeat(MAG);
   root.querySelector('.rg-close').addEventListener('click', e => { e.stopPropagation(); close(); });
   root.addEventListener('pointerdown', e => {
@@ -791,7 +924,8 @@ async function build(){
   const rim = new THREE.DirectionalLight(0xffd2a0, 2.2); rim.position.set(3, 4, -6); scene.add(rim);   // edge light so the black gun reads on the dark room
   flashLight = new THREE.PointLight(0xffa040, 0, 0, 2); scene.add(flashLight);
 
-  const gltf = await gltfP;
+  const [gltf] = await Promise.all([gltfP, EN.load()]);
+  puffImg = puffSprite();
   const src = gltf.scene; src.updateMatrixWorld(true);
   const meshes = []; src.traverse(o => o.isMesh && meshes.push(o));
   const pick = p => meshes.find(m => m.name.startsWith(p));
@@ -851,12 +985,40 @@ async function build(){
   // a magazine lying on its side on the floor, profile to camera
   rig.updateMatrixWorld(true);
   lyingQ = magG.getWorldQuaternion(new THREE.Quaternion()).premultiply(new THREE.Quaternion().setFromAxisAngle(Z, -Math.PI / 2));
+  squad = EN.createSquad({
+    scene, camera, project: projectV,
+    groundY: () => -camera.position.z * tanHalf,
+    viewH: z => 2 * (camera.position.z - z) * tanHalf,
+    screenX: (sx, z) => (sx * 2 - 1) * (camera.position.z - z) * tanHalf * camera.aspect,
+    fx: {
+      enemyShot(x, y, e){
+        const ang = Math.atan2(H * .5 - y, W * .8 - x);
+        flashes.push({x, y, ang, t: now, s: rand(.4, .6), spikes: [[0, rand(50, 70), 7], [-1.1, 14, 4], [1.1, 14, 4]]});
+        spark(x, y, 6, ang, .5, 200, 700, .5); glow(x, y, 60, .07);
+        smokeAt(x, y, Math.cos(ang) * 120, -20, 4, 50, 1.2, .2);
+        S.enemyShot(x / W * 2 - 1, 1 + (-e.z - 4) / 12);
+        hurt = Math.min(1, hurt + .7); shake = Math.max(shake, .35);
+      },
+      land(x, y, e){
+        S.thud(.9); shake = Math.max(shake, .3);
+        for (let i = 0; i < 10; i++) { const s = i % 2 ? 1 : -1; smokeAt(x + s * rand(10, 40), y - rand(0, 8), s * rand(60, 260), rand(-60, -10), rand(6, 12), rand(40, 80), rand(.6, 1.2), .22); }
+      },
+      bodyFall(e){
+        S.thud(.6);
+        const p = projectV(e.hips.getWorldPosition(new THREE.Vector3()), {});
+        for (let i = 0; i < 8; i++) smokeAt(p.x + rand(-40, 40), p.y + rand(0, 20), rand(-120, 120), rand(-50, -10), rand(6, 10), rand(40, 70), rand(.7, 1.3), .18);
+      }
+    }
+  });
+  // warm up the shaders for everything that appears later, so nothing stalls mid-fight
+  const ghost = squad.spawn(); ghost.root.position.set(0, -50, 0);
   const warmup = [makeMag(0), new THREE.Mesh(casingGeo, casingMat), new THREE.Mesh(tipGeo, tipMat)];
   warmup.slice(1).forEach(m => scene.add(m));
   try { await renderer.compileAsync(scene, camera); } catch (e) { renderer.compile(scene, camera); }
   renderer.render(scene, camera);
   warmup.forEach(m => scene.remove(m));
-  if (/rgdebug/.test(location.search)) window.__rg = {P, magG, gun, rig, pick: () => pickAt(), mouse, at: {mag: () => loose && project(loose.g, {}), mouth: () => project(magG, {}), slide: () => project(slideA, {})}};
+  squad.clear();
+  if (/rgdebug/.test(location.search)) window.__rg = {P, magG, gun, rig, pick: () => pickAt(), mouse, squad: () => squad, proj: v => projectV(v, {}), at: {mag: () => loose && project(loose.g, {}), mouth: () => project(magG, {}), slide: () => project(slideA, {})}};
   addEventListener('resize', () => { if (active) layout(); });
   addEventListener('keydown', e => {
     if (!active) return;
@@ -883,6 +1045,7 @@ function pickAt(){
 }
 function press(){
   if (!active || leaving || gun.enter > .02) return;
+  if (reveal) { if (reveal.phase === 'wait' && nearGun()) takeGun(); return; }
   const h = pickAt();
   if (h === 'mag') {
     grab = {type: 'mag'};
@@ -925,14 +1088,24 @@ function fire(){
   shake = Math.max(shake, .8); spread = 1; punch = .55; glare = 1;
   S.shot(); updateHud();
   const len = edgeT(r.x0, r.y0, r.dx, r.dy);
-  bullets.push({x0: r.x0, y0: r.y0, dx: r.dx, dy: r.dy, len, t: 0, speed: 9000, power: 4, hits: rayHits(r.x0, r.y0, r.dx, r.dy, len)});
+  // the men stand between you and the page, so anyone on the line takes the round before the letters do
+  const eh = squad && squad.hitTest(r.x0, r.y0, r.dx, r.dy, len), hits = eh ? [eh] : rayHits(r.x0, r.y0, r.dx, r.dy, len);
+  bullets.push({x0: r.x0, y0: r.y0, dx: r.dx, dy: r.dy, len, t: 0, speed: 9000, power: 4, hits});
+  if (!steps.fired) { steps.fired = true; wave.on = true; wave.next = now + 1.8; steps.wave = now + 1.8; }
   const ang = Math.atan2(r.dy, r.dx);
   flashes.push({x: r.x0, y: r.y0, ang, t: now, s: rand(1.05, 1.35),
     spikes: [[0, rand(80, 120), 11], [rand(-.25, -.12), rand(40, 60), 6], [rand(.12, .25), rand(40, 60), 6], [-1.1, rand(20, 32), 6], [1.1, rand(20, 32), 6]]});
   spark(r.x0, r.y0, 18, ang, .35, 400, 1300, .7);
   glow(r.x0, r.y0, 150, .09);
   muzzle.getWorldPosition(flashLight.position); flashLight.position.z += .4; flashLight.intensity = 60;
-  for (let i = 0; i < 6; i++) puffs.push({x: r.x0 + r.dx * rand(6, 40), y: r.y0 + r.dy * rand(6, 40), vx: r.dx * rand(30, 110), vy: r.dy * rand(30, 110) + rand(-60, -20), r: rand(6, 13), grow: rand(30, 70), life: 0, max: rand(.8, 1.5), col: 'rgba(200,190,175,.2)', drag: 1.5, g: -30, soft: true});
+  // the blast cloud rolls out of the muzzle, a little puffs out of the ejection port, the barrel heats up
+  for (let i = 0; i < 11; i++) {
+    const d = rand(0, 1), sp = lerp(520, 60, d) * rand(.7, 1.2), a = ang + rand(-.35, .35) * (1 - d * .5);
+    smokeAt(r.x0 + r.dx * d * 30, r.y0 + r.dy * d * 30, Math.cos(a) * sp, Math.sin(a) * sp - 20, rand(6, 12), rand(60, 130), rand(1.1, 2.2), rand(.2, .32));
+  }
+  const pp = project(port, {});
+  for (let i = 0; i < 3; i++) smokeAt(pp.x + rand(-4, 4), pp.y, rand(-30, 30), rand(-90, -40), rand(3, 6), rand(30, 50), rand(.9, 1.6), .16);
+  smokeHeat = Math.min(5, smokeHeat + 1);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -943,14 +1116,50 @@ function updateHud(){
   root.classList.toggle('empty', !gun.chambered && gun.magAmmo === 0);
 }
 let lastHint = '';
+// the instruction card: [badge, text]; the badge is the step number while you are learning the gun
 function stateHint(){
-  if (gun.enter > .02) return '';
-  if (grab && grab.type === 'mag') return loose && loose.state === 'guided' ? 'Push it up until it clicks' : 'Bring it to the bottom of the grip';
-  if (grab && grab.type === 'slide') return gun.x > .93 ? 'Now let go' : 'Pull it all the way back';
-  if (!gun.magIn) return loose ? 'Grab the magazine and push it up into the grip' : '';
-  if (gun.locked) return gun.magAmmo > 0 ? 'Pull the slide back and let it go' : 'Empty. Press R to drop the magazine';
-  if (!gun.chambered && !gun.cycling) return gun.magAmmo > 0 ? 'Grab the slide and pull it back to chamber a round' : 'Empty. Press R to drop the magazine';
-  return 'Click to shoot · R drops the magazine · Esc to put away';
+  if (reveal) return reveal.phase === 'wait' ? ['2', 'Click the gun to take it'] : null;
+  if (gun.enter > .02) return null;
+  if (grab && grab.type === 'mag') return ['3', loose && loose.state === 'guided' ? 'Push it up until it clicks' : 'Bring it to the bottom of the grip'];
+  if (grab && grab.type === 'slide') return ['4', gun.x > .93 ? 'Now let go' : 'Pull it all the way back'];
+  if (!gun.magIn) return loose ? ['3', 'Drag the magazine up into the grip'] : null;
+  if (gun.locked) return gun.magAmmo > 0 ? ['4', 'Pull the slide back and let it go'] : ['R', 'Empty. Press R to drop the magazine'];
+  if (!gun.chambered && !gun.cycling) return gun.magAmmo > 0 ? ['4', 'Grab the slide, pull it all the way back, let go'] : ['R', 'Empty. Press R to drop the magazine'];
+  if (!steps.fired) return ['5', 'Aim with your mouse. Click to shoot'];
+  if (steps.wave && now - steps.wave < 4.5) return ['!', 'Enemies incoming. A headshot drops them in one'];
+  return ['', 'R drops the magazine · Esc to leave'];
+}
+
+// ---------------------------------------------------------------- the reveal: the gun rises out of the case
+const rvPos = new THREE.Vector3(), homePos = new THREE.Vector3();
+function nearGun(){ const c = project(rig, {}); return Math.hypot(c.x - mouse.x, c.y - mouse.y) < Math.max(140, rig.scale.x * gunLen / kpx * .55); }
+function takeGun(){
+  reveal.phase = 'take'; reveal.k = 0; S.take(); hover = null;
+}
+function stepReveal(rdt){
+  const R = reveal; R.t += rdt;
+  const bt = portal.boxTop(), base = screenToWorld(bt.x, bt.y, rvPos, 0);
+  const e = easeOut(clamp(R.t / 1.1, 0, 1));
+  if (R.phase === 'rise' && R.t > 1.1) R.phase = 'wait';
+  // out of the case: grows from inside it, rises, turns once and then hovers, turning gently
+  const pos = base.clone().add(new THREE.Vector3(0, (-.04 + e * .26) * H * kpx + Math.sin(R.t * 2) * .012 * H * kpx * e, 0));
+  const yaw = -.32 + (1 - e) * Math.PI * 2 + Math.sin(R.t * 1.1) * .4 * e;
+  const sc = lerp(.25, 1.15, e);
+  let k = 0;
+  if (R.phase === 'take') {
+    R.k += rdt / .55; k = R.k < .5 ? 4 * R.k ** 3 : 1 - Math.pow(-2 * Math.min(R.k, 1) + 2, 3) / 2;
+  }
+  homePos.copy(rig.position);
+  rig.position.lerpVectors(pos, homePos, k);
+  rig.rotation.set(lerp(.18, .1, k), lerp(yaw, -.32, k), 0);
+  const s0 = rig.userData.scale; rig.scale.setScalar(s0 * lerp(sc, 1, k));
+  aim.rotation.z = lerp(0, aim.rotation.z, k);
+  if (R.phase === 'take' && R.k >= 1) {               // it's in your hand
+    reveal = null; rig.scale.setScalar(s0); rig.rotation.set(.1, -.32, 0);
+    root.classList.remove('intro'); portal.finish();
+    S.slam(.7); shake = .5; punch = .4;
+    clearTimeout(spawnTimer); spawnTimer = setTimeout(spawnMag, 350);
+  }
 }
 
 // ---------------------------------------------------------------- loop
@@ -966,7 +1175,7 @@ function frame(ms){
   spread = Math.max(0, spread - dt * 5);
 
   // posture: aim at the cursor when ready to fire, otherwise hold the gun up for the hands to work
-  const needsHands = !!grab || !gun.magIn || gun.locked || (!gun.chambered && !gun.cycling) || loose && loose.state === 'slap';
+  const needsHands = !!reveal || !!grab || !gun.magIn || gun.locked || (!gun.chambered && !gun.cycling) || loose && loose.state === 'slap';
   pose += ((needsHands ? 1 : 0) - pose) * (1 - Math.exp(-dt * 7));
   if (mouse.in && pose < .6 && !grab) {
     rig.updateMatrixWorld(true);
@@ -981,7 +1190,8 @@ function frame(ms){
   kick.position.set(rec.x * .04 + hand * .05, 0, 0);
   const home = rig.userData.home;
   rig.position.set(home.x - pose * .03 * W * kpx + gun.enter * (halfH * camera.aspect + 2.5), home.y + pose * .05 * H * kpx - gun.enter * .6, 0);
-  rig.rotation.z = gun.enter * .5;
+  rig.rotation.set(.1, -.32, gun.enter * .5);
+  if (reveal) stepReveal(rdt);
 
   stepSlide(dt);
   stepLoose(dt);
@@ -993,27 +1203,44 @@ function frame(ms){
   flashLight.intensity *= Math.exp(-rdt * 45);
   glare = Math.max(0, glare - rdt * 9);
 
+  // enemies drop in once you have fired your first shot, a few at a time, more as you drop them
+  if (wave.on && squad && now > wave.next) {
+    const target = Math.min(2 + Math.floor(kills / 3), 4);
+    if (squad.alive() < target && squad.list.length < 6) { squad.spawn(); root.classList.add('fighting'); }
+    wave.next = now + rand(1.3, 2.6);
+  }
+  if (squad) squad.update(dt);
+
   shake = Math.max(0, shake - rdt * 4); punch = Math.max(0, punch - rdt * 5);
   const sh = RM ? 0 : shake * shake;
   camera.position.set((Math.random() - .5) * .05 * sh, (Math.random() - .5) * .05 * sh, 10 - punch * .12);
   root.style.transform = sh > .01 ? `translate(${((Math.random() - .5) * 8 * sh).toFixed(1)}px,${((Math.random() - .5) * 8 * sh).toFixed(1)}px)` : '';
 
-  stepBullets(dt); stepShards(dt); stepPuffs(dt); stepLetters(dt); stepBodies(dt); stepSparks(dt);
-  if (!grab && !(gun.enter > .02)) hover = pickAt();
+  stepBullets(dt); stepShards(dt); stepPuffs(dt); stepLetters(dt); stepBodies(dt); stepSparks(dt); stepSmoke(dt);
+  if (reveal) hover = reveal.phase === 'wait' && nearGun() ? 'gun' : null;
+  else if (!grab && !(gun.enter > .02)) hover = pickAt();
   renderer.render(scene, camera);
-  if (pose < .5 && gun.enter < .02) {               // laser: from the muzzle down the barrel to whatever it touches
-    const r = barrelRay(laser || {}), end = edgeT(r.x0, r.y0, r.dx, r.dy), t = rayHits(r.x0, r.y0, r.dx, r.dy, end, true);
+  if (pose < .5 && gun.enter < .02 && !reveal) {    // laser: from the muzzle down the barrel to whatever it touches
+    const r = barrelRay(laser || {}), end = edgeT(r.x0, r.y0, r.dx, r.dy);
+    const eh = squad && squad.hitTest(r.x0, r.y0, r.dx, r.dy, end);
+    const t = eh ? eh.t : rayHits(r.x0, r.y0, r.dx, r.dy, end, true);
     r.x1 = r.x0 + r.dx * t; r.y1 = r.y0 + r.dy * t; laser = r;
   } else laser = null;
   draw2D();
-  const h = stateHint();
-  if (h !== lastHint) { lastHint = h; hintEl.textContent = h; }
+  const h = stateHint(), hk = h ? h.join('|') : '';
+  if (hk !== lastHint) {
+    lastHint = hk;
+    hintEl.classList.toggle('off', !h);
+    if (h) { hintEl.innerHTML = (h[0] ? `<b>${h[0]}</b>` : '') + `<span>${h[1]}</span>`; hintEl.classList.toggle('alert', h[0] === '!' || h[0] === 'R'); hintEl.classList.remove('pop'); void hintEl.offsetWidth; hintEl.classList.add('pop'); }
+  }
 }
 
 // ---------------------------------------------------------------- open / close
 let lockedScroll = '';
 export const isOpen = () => active || opening;
-// the portal (portal.js) is already playing when this is called; it covers the page while we load
+function unlockPage(){ document.documentElement.style.overflow = lockedScroll; }
+// The intro (portal.js) is already playing when this is called: it covers the page, drops the case and
+// waits for us. We load, tell it we are ready, and when the case bursts open the gun rises out of it.
 export async function open(ac, gate){
   if (active || opening) return;
   opening = true; portal = gate || null;
@@ -1024,19 +1251,29 @@ export async function open(ac, gate){
     lockedScroll = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     if (!built) await build();
-    if (portal) await portal.reveal();              // flash: the site is now the dark range
-  } catch (e) { opening = false; document.documentElement.style.overflow = lockedScroll; throw e; }
+    if (portal) { portal.setReady(); await portal.opened; }
+  } catch (e) {
+    opening = false; unlockPage();
+    if (e && e.message === 'closed') return;        // left during the intro
+    throw e;
+  }
   opening = false;
   root.hidden = false; layout();
+  root.style.opacity = '0'; requestAnimationFrame(() => requestAnimationFrame(() => root.style.opacity = ''));
   active = true; leaving = false; window.__rangeOpen = true;
-  root.classList.remove('loading', 'leaving');
+  root.classList.remove('loading', 'leaving', 'fighting');
+  root.classList.toggle('intro', !!portal);
   pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.clearRect(0, 0, pileCv.width, pileCv.height);
-  shards = []; puffs = []; bullets = []; flashes = []; sparks = []; glows = [];
+  shards = []; puffs = []; bullets = []; flashes = []; sparks = []; glows = []; smoke = []; marks = []; popups = []; smokeHeat = 0; hurt = 0;
+  kills = 0; killsEl.textContent = '0'; steps.fired = false; steps.wave = 0; wave.on = false; squad.clear();
   splitText();
-  Object.assign(gun, {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered: false, spent: false, locked: false, feedReady: false, feeding: false, cycling: false, peak: false, ct: 0, queued: -1, enter: 1});
+  Object.assign(gun, {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered: false, spent: false, locked: false, feedReady: false, feeding: false, cycling: false, peak: false, ct: 0, queued: -1, enter: portal ? 0 : 1});
   rec.r = rec.vr = rec.x = rec.vx = 0; aimZ = -.1; aimV = 0; pose = 1; grab = null; hover = null; laser = null;
+  rig.userData.scale = rig.scale.x;
   updateHud(); lastHint = ''; hintEl.textContent = '';
-  last = performance.now() / 1000; cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+  last = performance.now() / 1000; cancelAnimationFrame(raf);
+  if (portal) { reveal = {t: 0, phase: 'rise', k: 0}; raf = requestAnimationFrame(frame); return; }
+  raf = requestAnimationFrame(frame);
   S.slam(.5);
   await tween(.6, e => gun.enter = 1 - e, easeOut);
   shake = .4; S.magHit(.4);
@@ -1044,16 +1281,18 @@ export async function open(ac, gate){
 }
 export async function close(){
   if (!active || leaving) return;
-  leaving = true; grab = null; S.friction(0); clearTimeout(spawnTimer);
+  leaving = true; grab = null; S.friction(0); clearTimeout(spawnTimer); wave.on = false;
+  if (reveal) { reveal = null; rig.scale.setScalar(rig.userData.scale); portal && portal.finish(); }
   root.classList.add('leaving');
   await tween(.45, e => gun.enter = e, easeIn);
   active = false; window.__rangeOpen = false;
-  if (portal) portal.leave().then(() => {}); 
+  if (portal) portal.leave();
   await new Promise(r => setTimeout(r, portal ? 520 : 0));   // the light comes back over the page first
   restoreText();
   for (const b of bodies) scene.remove(b.m); bodies.length = 0;
   if (loose) { scene.remove(loose.g); loose = null; }
+  squad.clear();
   cancelAnimationFrame(raf); root.hidden = true; root.style.transform = '';
-  document.documentElement.style.overflow = lockedScroll;
+  unlockPage();
 }
 export function toggle(ac, gate){ return active ? close() : open(ac, gate); }
