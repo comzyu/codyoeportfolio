@@ -18,7 +18,7 @@
 <style>
 @font-face{font-family:'Estrella';src:url(assets/fonts/estrella-early.otf) format('opentype');font-display:swap}
 .hello{padding-left:.08em}
-.project > h2,.list h2{padding-left:.16em}
+.meta h2,.project > h2,.list h2{padding-left:.16em}
 .fig{font-size:.56em;margin:0 .03em}
 :root{
   --script:'Estrella','Yellowtail',cursive;
@@ -96,8 +96,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 /* Project screens */
 .project{display:grid;align-content:center;align-items:start;row-gap:36px}
 .project > h2{grid-column:1/4;grid-row:1;align-self:end}
-.project > .meta{grid-row:2}
-.project > .media{grid-row:2}
+.flow ~ .meta,.flow ~ .media{grid-row:2}
 .flow{grid-column:4/-1;grid-row:1;align-self:end;list-style:none;counter-reset:step;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:20px}
 .flow li{counter-increment:step;border-top:1px solid var(--ink);padding-top:12px}
 .flow li::before{content:counter(step,decimal-leading-zero);display:block;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:6px}
@@ -105,7 +104,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .flow b{display:block;font-weight:500;font-size:16px;margin-bottom:4px}
 .flow span{display:block;color:var(--muted);font-size:14px;line-height:1.45}
 .meta{grid-column:1/4;align-self:start;display:grid;gap:16px;padding-right:12px}
-.project > h2,.list h2{font-family:var(--script);font-weight:400;font-size:clamp(64px,6.2vw,100px);letter-spacing:0;line-height:1}
+.meta h2,.project > h2,.list h2{font-family:var(--script);font-weight:400;font-size:clamp(64px,6.2vw,100px);letter-spacing:0;line-height:1}
 .meta p{max-width:36ch}
 .brands p{font-size:13px;margin-bottom:8px}
 .brands ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none}
@@ -222,7 +221,7 @@ dialog video{background:var(--ink)}
   .hero-in,.meta,.media,.list,.portrait,.bio,.lists h3,.lists ul{grid-column:1/-1}
   .meta{margin-bottom:28px;padding:0}
   .project{row-gap:0}
-  .project > h2,.flow,.project > .meta,.project > .media{grid-column:1/-1;grid-row:auto}
+  .project > h2,.flow,.flow ~ .meta,.flow ~ .media{grid-column:1/-1;grid-row:auto}
   .flow{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px;margin:24px 0 32px}
   .media{margin-top:24px}
   .rail{margin-right:calc(var(--pad) * -1)}
@@ -357,14 +356,14 @@ dialog video{background:var(--ink)}
   </section>
 
   <section class="screen project frame" id="six5">
-    <h2 aria-label="six5.crew reels">six<span class="fig">5</span>.crew reels</h2>
-    <ol class="flow" aria-label="How a six5 reel gets made"><li><b>Concept</b><span>Pick the trend, challenge or song and plan the hook.</span></li><li><b>Film</b><span>Shoot at practice, backstage and events.</span></li><li><b>Edit</b><span>Cut to the beat in Premiere Pro and CapCut.</span></li><li><b>Post</b><span>Write the caption and post on @six5.crew.</span></li></ol>
     <div class="meta">
+      <h2 aria-label="six5.crew reels">six<span class="fig">5</span>.crew reels</h2>
       <!-- DRAFT COPY -->
       <p>Short-form content for a Singapore dance crew. Shot, cut and posted from practice, backstage and everything in between.</p>
       <dl class="facts">
         <div><dt>When</dt><dd>2025</dd></div>
         <div><dt>Role</dt><dd>Content lead, editor</dd></div>
+        <div><dt>Scope</dt><dd>Concept, filming, editing</dd></div>
         <div><dt>Link</dt><dd><a href="https://instagram.com/six5.crew" target="_blank" rel="noopener">@six5.crew ↗</a></dd></div>
       </dl>
     </div>
@@ -388,14 +387,14 @@ dialog video{background:var(--ink)}
   </section>
 
   <section class="screen project frame" id="identity">
-    <h2 aria-label="six5.crew identity">six<span class="fig">5</span>.crew identity</h2>
-    <ol class="flow" aria-label="How the six5 identity was made"><li><b>Brief</b><span>Work out what the crew stands for and how it should feel.</span></li><li><b>Logo system</b><span>Primary mark, wordmark and the variations around them.</span></li><li><b>Merch</b><span>Tees, caps, patches and neck labels.</span></li><li><b>Production</b><span>Tech packs and print files for the maker.</span></li></ol>
     <div class="meta">
+      <h2 aria-label="six5.crew identity">six<span class="fig">5</span>.crew identity</h2>
       <!-- DRAFT COPY -->
       <p>The crew’s logo system and first merch drop: marks, tees, caps, patches and the tech packs behind them.</p>
       <dl class="facts">
         <div><dt>When</dt><dd>2025</dd></div>
         <div><dt>Role</dt><dd>Designer</dd></div>
+        <div><dt>Scope</dt><dd>Logo system, merch, print, tech packs</dd></div>
       </dl>
     </div>
     <div class="media">
