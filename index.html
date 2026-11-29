@@ -18,7 +18,7 @@
 <style>
 @font-face{font-family:'Estrella';src:url(assets/fonts/estrella-early.otf) format('opentype');font-display:swap}
 .hello{padding-left:.08em}
-.meta h2,.list h2{padding-left:.16em}
+.project > h2,.list h2{padding-left:.16em}
 .fig{font-size:.56em;margin:0 .03em}
 :root{
   --script:'Estrella','Yellowtail',cursive;
@@ -94,15 +94,20 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .stat span{display:block;color:var(--muted);font-size:14px;margin-top:2px}
 
 /* Project screens */
-.project{display:grid;align-content:center;align-items:start}
+.project{display:grid;align-content:center;align-items:start;row-gap:36px}
+.project > h2{grid-column:1/4;grid-row:1;align-self:end}
+.project > .meta{grid-row:2}
+.project > .media{grid-row:2}
+.flow{grid-column:4/-1;grid-row:1;align-self:end;list-style:none;counter-reset:step;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:20px}
+.flow li{counter-increment:step;border-top:1px solid var(--ink);padding-top:12px}
+.flow li::before{content:counter(step,decimal-leading-zero);display:block;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:6px}
+.flow ~ .media .rail{--rail-h:min(50vh,560px)}
+.flow b{display:block;font-weight:500;font-size:16px;margin-bottom:4px}
+.flow span{display:block;color:var(--muted);font-size:14px;line-height:1.45}
 .meta{grid-column:1/4;align-self:start;display:grid;gap:16px;padding-right:12px}
-.meta h2,.list h2{font-family:var(--script);font-weight:400;font-size:clamp(64px,6.2vw,100px);letter-spacing:0;line-height:1}
+.project > h2,.list h2{font-family:var(--script);font-weight:400;font-size:clamp(64px,6.2vw,100px);letter-spacing:0;line-height:1}
 .meta p{max-width:36ch}
-.brands p,.does > p{font-size:13px;margin-bottom:8px}
-.does{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
-.does ul{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:20px var(--pad)}
-.does b{display:block;font-weight:500;font-size:15px;margin-bottom:4px}
-.does span{display:block;color:var(--muted);font-size:14px;line-height:1.45}
+.brands p{font-size:13px;margin-bottom:8px}
 .brands ul{display:flex;flex-wrap:wrap;gap:6px;list-style:none}
 .brands li{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;line-height:1.2}
 .brands .tbc{border-style:dashed;color:var(--muted)}
@@ -216,6 +221,9 @@ dialog video{background:var(--ink)}
   .seal{width:28px;margin-left:-4px}
   .hero-in,.meta,.media,.list,.portrait,.bio,.lists h3,.lists ul{grid-column:1/-1}
   .meta{margin-bottom:28px;padding:0}
+  .project{row-gap:0}
+  .project > h2,.flow,.project > .meta,.project > .media{grid-column:1/-1;grid-row:auto}
+  .flow{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px;margin:24px 0 32px}
   .media{margin-top:24px}
   .rail{margin-right:calc(var(--pad) * -1)}
   #design .rail{--rail-h:min(44vh,380px)}
@@ -320,14 +328,16 @@ dialog video{background:var(--ink)}
   </section>
 
   <section class="screen project frame" id="work">
+    <h2 aria-label="LEGO Builds">Lego builds</h2>
+    <ol class="flow" aria-label="How a LEGO post gets made"><li><b>Brainstorm</b><span>What can we do with LEGO? Interesting builds and ideas for social.</span></li><li><b>Pitch</b><span>Pitch to the team. Several greenlit, like a real-vehicles-to-LEGO-sets carousel.</span></li><li><b>Plan</b><span>Pick the format: reel, carousel or graphic. Storyboard it.</span></li><li><b>Shoot</b><span>Set design, props and lighting, on a Canon DSLR or phone.</span></li><li><b>Post</b><span>Premiere Pro and Photoshop. Some posts are graphics from existing content.</span></li><li><b>Publish</b><span>Through LEGO’s review for brand safety and IP, then live.</span></li></ol>
     <div class="meta">
-      <h2 aria-label="LEGO Builds">Lego builds</h2>
-      <p>I make LEGO’s @legobuilds Instagram posts from the first idea to the final upload, including posts for LEGO’s licensed franchises. Each one clears LEGO’s review for accuracy, brand safety and IP. This is a first look, with a lot more still in production.</p>
+      <p>Content for LEGO’s @legobuilds Instagram, including posts for LEGO’s licensed franchises. This is a first look, with a lot more still in production.</p>
       <div class="brands"><p class="caps muted">Franchises I’ve worked on</p><ul><li>Star Wars</li><li>Pokémon</li><li>The Lord of the Rings</li><li>Dragon Ball</li><li>Ninjago</li><li class="tbc">More under wraps</li></ul></div>
       <ul class="stat"><li><b>220K</b><span>followers on @legobuilds</span></li><li><b>50K+</b><span>likes on a post I conceived and wrote</span></li></ul>
       <dl class="facts">
         <div><dt>When</dt><dd>Jul 2026 to Jan 2027</dd></div>
         <div><dt>Role</dt><dd>Content Creation Intern, LEGO Agency Asia</dd></div>
+        <div><dt>Formats</dt><dd>Reels, carousels and graphics</dd></div>
       </dl>
     </div>
     <div class="media">
@@ -343,27 +353,18 @@ dialog video{background:var(--ink)}
         <div class="ig more"><p><b>More on the way</b><span class="muted">This is a small selection. I’m still at LEGO with a lot more in production, coming soon. See the full feed on @legobuilds.</span></p><a href="https://www.instagram.com/legobuilds/" target="_blank" rel="noopener">See more on @legobuilds ↗</a></div>
       </div>
       <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap a post to play it</span></div>
-      <div class="does"><p class="caps muted">What I do on LEGO</p>
-        <ul>
-          <li><b>Pitch ideas</b><span>Several concepts greenlit, including a real-vehicles-to-LEGO-sets carousel made with a LEGO set designer.</span></li>
-          <li><b>Plan and shoot</b><span>Storyboards, locations and props, then camera on the product shoot.</span></li>
-          <li><b>Edit and design</b><span>Reels, carousels and graphics in Premiere Pro and Photoshop, with AI prompting to test looks fast.</span></li>
-          <li><b>Read the data</b><span>Review post metrics with the team and carry what works into the next plan.</span></li>
-          <li><b>Present</b><span>Take concepts to producers and senior management.</span></li>
-        </ul>
-      </div>
     </div>
   </section>
 
   <section class="screen project frame" id="six5">
+    <h2 aria-label="six5.crew reels">six<span class="fig">5</span>.crew reels</h2>
+    <ol class="flow" aria-label="How a six5 reel gets made"><li><b>Concept</b><span>Pick the trend, challenge or song and plan the hook.</span></li><li><b>Film</b><span>Shoot at practice, backstage and events.</span></li><li><b>Edit</b><span>Cut to the beat in Premiere Pro and CapCut.</span></li><li><b>Post</b><span>Write the caption and post on @six5.crew.</span></li></ol>
     <div class="meta">
-      <h2 aria-label="six5.crew reels">six<span class="fig">5</span>.crew reels</h2>
       <!-- DRAFT COPY -->
       <p>Short-form content for a Singapore dance crew. Shot, cut and posted from practice, backstage and everything in between.</p>
       <dl class="facts">
         <div><dt>When</dt><dd>2025</dd></div>
         <div><dt>Role</dt><dd>Content lead, editor</dd></div>
-        <div><dt>Scope</dt><dd>Concept, filming, editing</dd></div>
         <div><dt>Link</dt><dd><a href="https://instagram.com/six5.crew" target="_blank" rel="noopener">@six5.crew ↗</a></dd></div>
       </dl>
     </div>
@@ -387,14 +388,14 @@ dialog video{background:var(--ink)}
   </section>
 
   <section class="screen project frame" id="identity">
+    <h2 aria-label="six5.crew identity">six<span class="fig">5</span>.crew identity</h2>
+    <ol class="flow" aria-label="How the six5 identity was made"><li><b>Brief</b><span>Work out what the crew stands for and how it should feel.</span></li><li><b>Logo system</b><span>Primary mark, wordmark and the variations around them.</span></li><li><b>Merch</b><span>Tees, caps, patches and neck labels.</span></li><li><b>Production</b><span>Tech packs and print files for the maker.</span></li></ol>
     <div class="meta">
-      <h2 aria-label="six5.crew identity">six<span class="fig">5</span>.crew identity</h2>
       <!-- DRAFT COPY -->
       <p>The crew’s logo system and first merch drop: marks, tees, caps, patches and the tech packs behind them.</p>
       <dl class="facts">
         <div><dt>When</dt><dd>2025</dd></div>
         <div><dt>Role</dt><dd>Designer</dd></div>
-        <div><dt>Scope</dt><dd>Logo system, merch, print, tech packs</dd></div>
       </dl>
     </div>
     <div class="media">
@@ -654,7 +655,7 @@ document.querySelectorAll('main > section, #contact').forEach(s => dio.observe(s
   });
 })();
 </script>
-<script src="assets/js/motion.js"></script>
+<script src="assets/js/motion.js?v=2"></script>
 <script src="assets/js/seal.js"></script>
 </body>
 </html>

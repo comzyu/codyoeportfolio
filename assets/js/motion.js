@@ -6,7 +6,7 @@
 
   // Tag what should reveal. --i staggers siblings (capped so late items don't wait).
   const groups = [
-    '.meta > *', '.list > *', '.rail-nav', '.bio > p', '.portrait',
+    '.project > h2', '.flow li', '.meta > *', '.list > *', '.rail-nav', '.bio > p', '.portrait',
     '.lists h3', '.lists li'
   ];
   groups.forEach(sel => {
