@@ -296,6 +296,17 @@ dialog video{background:var(--ink)}
 .rg-kills b{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums;color:#d8402c}
 .rg-kills span{color:var(--muted)}
 .range.fighting .rg-kills{display:flex}
+/* Overdrive: the seal next to "Hi I'm Cody" sends the gun into 30 s of full auto */
+.rg-od{left:50%;top:24px;transform:translateX(-50%);display:none;align-items:center;gap:12px;padding:8px 16px;border-radius:999px;background:rgba(22,20,18,.92);border:1px solid rgba(255,90,40,.6);color:#ffb08a;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;box-shadow:0 0 32px rgba(255,80,30,.35)}
+.range.od .rg-od{display:flex}
+.rg-od i{display:block;width:160px;height:4px;border-radius:2px;background:rgba(255,246,232,.14);overflow:hidden}
+.rg-od i b{display:block;height:100%;background:linear-gradient(90deg,#ff3b2a,#ffb347);transform-origin:0 50%}
+.rg-od em{font-style:normal;font-variant-numeric:tabular-nums;color:#f3e9d8;min-width:2ch}
+.range.od .rg-ammo b{color:#ff7a3c;text-shadow:0 0 18px rgba(255,90,40,.8)}
+.range.od .rg-pips i.on{background:#ff6a2a}
+.in-range .seal img{animation:rg-seal 2.8s ease-in-out infinite}
+@keyframes rg-seal{50%{filter:invert(1) drop-shadow(0 0 6px rgba(255,120,60,.85))}}
+.rg-od-on .seal img{animation:none;filter:invert(1) drop-shadow(0 0 8px #ff5a2a) drop-shadow(0 0 18px #ff5a2a)}
 .range .rg-ammo,.range .rg-close,.range .rg-credit{transition:opacity .5s}
 .range.intro .rg-ammo,.range.intro .rg-credit{opacity:0}
 .rg-ammo{right:var(--pad);bottom:24px;display:grid;gap:6px;justify-items:end}
@@ -697,7 +708,7 @@ document.querySelectorAll('main > section, #contact').forEach(s => dio.observe(s
   if (!btn || !matchMedia('(hover: hover) and (pointer: fine) and (min-width: 1024px)').matches) return;
   document.documentElement.classList.add('can-range');
   let pp, rp, ac, busy = false;
-  const warm = () => { pp = pp || import('./assets/js/portal.js?v=3'); rp = rp || import('./assets/js/range.js?v=14'); };
+  const warm = () => { pp = pp || import('./assets/js/portal.js?v=3'); rp = rp || import('./assets/js/range.js?v=15'); };
   btn.addEventListener('pointerenter', warm);
   btn.addEventListener('focus', warm);
   btn.addEventListener('click', async () => {

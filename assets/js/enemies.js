@@ -1,7 +1,8 @@
 // Enemies for the range: masked gunmen who drop in, take cover by kneeling, run to new spots and shoot
 // back. Model: "enemy" by DJMaesen (CC BY 4.0). Its one animation track holds every move back to back,
 // so moves are cut out of it by time and cross-faded with two actions on the same clip.
-// There is no death clip: a kill drops them to their knees and tips them over backwards.
+// There is no death clip: a kill throws them back off their feet along the line of the shot,
+// and once they are down they burn away into embers.
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as skClone} from 'three/addons/utils/SkeletonUtils.js';
@@ -50,8 +51,9 @@ export function createSquad(ctx){
       z = rand(-14, -4); sx = rand(.08, .58);
       if (list.every(o => !o.alive || Math.abs(ctx.screenX(sx, z) - o.x) > 1.6)) break;
     }
+    const bones = []; model.traverse(o => o.isBone && bones.push(o));
     const e = {
-      root, model, shadow, mixer, acts, ci: 0, cur: {s: 'stand', t: 0}, prev: {s: 'stand', t: 0}, blend: 1, fadeDur: .2,
+      root, model, shadow, bones, kv: new THREE.Vector3(), spin: 0, burn: 0, burning: false, shove: 0, shoveV: 0, mixer, acts, ci: 0, cur: {s: 'stand', t: 0}, prev: {s: 'stand', t: 0}, blend: 1, fadeDur: .2,
       head: bone('head_062'), neck: bone('neck_061'), hips: bone('hips_00'), lA: bone('L_ankle_03'), rA: bone('R_ankle_08'), gun: bone('slide'),
       x: ctx.screenX(sx, z), z, y: 0, vy: 0, yaw: 0, yawT: 0, state: 'fall', timer: 0, hp: 2, alive: true, tip: 0, tipV: 0, fade: 1,
       flinch: 0, flinchV: 0, goal: 0, shots: 0, mats: null
@@ -74,12 +76,12 @@ export function createSquad(ctx){
   function decide(e){
     const r = Math.random();
     if (r < .45) {                   // stand and shoot
-      e.state = 'aim'; e.timer = rand(.7, 1.5); e.shots = 1 + (Math.random() < .4); play(e, 'stand');
-    } else if (r < .75) {            // sprint to another spot
+      e.state = 'aim'; e.timer = rand(.4, .9); e.shots = 2 + (Math.random() < .5); play(e, 'stand');
+    } else if (r < .72) {            // sprint to another spot
       const nx = ctx.screenX(rand(.06, .6), e.z);
       e.goal = nx; e.state = 'run'; e.yawT = Math.sign(nx - e.x) * Math.PI / 2; play(e, 'run', .18);
     } else {                         // drop to a knee and shoot from there
-      e.state = 'kneelDown'; e.timer = .45; play(e, 'drop', .15);
+      e.state = 'kneelDown'; e.timer = .4; play(e, 'drop', .15);
     }
   }
 
@@ -96,7 +98,7 @@ export function createSquad(ctx){
       e.cur.t += dt; e.prev.t += dt; e.blend = Math.min(1, e.blend + dt / e.fadeDur);
       // face the player (the camera) unless running
       if (e.state !== 'run' && e.alive) e.yawT = Math.atan2(-e.x, 10 - e.z) * .8;
-      e.yaw += (e.yawT - e.yaw) * (1 - Math.exp(-dt * 10));
+      if (e.alive) e.yaw += (e.yawT - e.yaw) * (1 - Math.exp(-dt * 10));
 
       if (e.state === 'fall') {
         e.vy -= 34 * dt; e.y += e.vy * dt;
@@ -105,44 +107,55 @@ export function createSquad(ctx){
           const p = ctx.project(v1.set(e.x, gy, e.z), {}); ctx.fx.land(p.x, p.y, e);
         }
       } else if (e.state === 'landed') {
-        if ((e.timer -= dt) <= 0) { play(e, 'kneel', .2); e.state = 'kneel'; e.timer = rand(.5, 1); e.shots = 1; }
+        if ((e.timer -= dt) <= 0) { play(e, 'kneel', .2); e.state = 'kneel'; e.timer = rand(.3, .6); e.shots = 2; }
       } else if (e.state === 'aim') {
         if ((e.timer -= dt) <= 0) {
-          if (e.shots-- > 0) { fire(e); e.timer = rand(.35, .7); } else decide(e);
+          if (e.shots-- > 0) { fire(e); e.timer = rand(.18, .38); } else decide(e);
         }
       } else if (e.state === 'run') {
-        const d = e.goal - e.x, step = 3.4 * dt * Math.sign(d);
-        if (Math.abs(d) <= Math.abs(step)) { e.x = e.goal; e.state = 'aim'; e.timer = rand(.5, 1.1); e.shots = 1; play(e, 'stand', .25); }
+        const d = e.goal - e.x, step = 4.2 * dt * Math.sign(d);
+        if (Math.abs(d) <= Math.abs(step)) { e.x = e.goal; e.state = 'aim'; e.timer = rand(.3, .7); e.shots = 2; play(e, 'stand', .25); }
         else e.x += step;
       } else if (e.state === 'kneelDown') {
-        if ((e.timer -= dt) <= 0) { e.state = 'kneel'; e.timer = rand(.5, 1); e.shots = 1 + (Math.random() < .5); play(e, 'kneel', .15); }
+        if ((e.timer -= dt) <= 0) { e.state = 'kneel'; e.timer = rand(.3, .7); e.shots = 2 + (Math.random() < .5); play(e, 'kneel', .15); }
       } else if (e.state === 'kneel') {
         if ((e.timer -= dt) <= 0) {
-          if (e.shots-- > 0) { fire(e); e.timer = rand(.4, .8); } else { e.state = 'aim'; e.timer = rand(.4, .9); e.shots = 1; play(e, 'stand', .35); }
+          if (e.shots-- > 0) { fire(e); e.timer = rand(.2, .42); } else { e.state = 'aim'; e.timer = rand(.3, .6); e.shots = 2; play(e, 'stand', .35); }
         }
       } else if (e.state === 'dead') {
-        e.tipV += (e.tip > -1.2 ? 7 : 0) * dt; e.tip -= e.tipV * dt;
-        if (e.tip <= -1.45) { if (e.tipV > 1) ctx.fx.bodyFall(e); e.tip = -1.45; e.tipV = -e.tipV * .2 > .3 ? -e.tipV * .2 : 0; }
+        // thrown back along the shot: up, away and spinning, then skidding to a stop on the floor
+        e.vy -= 30 * dt; e.y += e.vy * dt;
+        if (e.y <= gy) {
+          if (e.vy < -4) ctx.fx.bodyFall(e, clamp(-e.vy / 9, .4, 1.2));
+          e.y = gy; e.vy = e.vy < -4 ? -e.vy * .22 : 0;
+          const fr = Math.exp(-6 * dt); e.kv.x *= fr; e.kv.z *= fr; e.spin *= fr;
+        }
+        e.x += e.kv.x * dt; e.z += e.kv.z * dt; e.yaw += e.spin * dt;
+        e.tipV += (e.tip > -1.35 ? 16 : 0) * dt; e.tip -= e.tipV * dt;
+        if (e.tip <= -1.5) { e.tip = -1.5; e.tipV = 0; }
         if ((e.timer -= dt) <= 0) {
-          e.fade -= dt / .6;
-          if (!e.mats) {           // fade this one only: give it its own transparent copies
-            e.mats = [];
+          if (!e.burning) {          // burn this one only: give it its own glowing, see-through copies
+            e.burning = true; e.mats = [];
             e.model.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; e.mats.push(o.material); } });
+            ctx.fx.burn(e);
           }
-          e.mats.forEach(m => m.opacity = Math.max(0, e.fade));
-          e.shadow.material.opacity = Math.max(0, e.fade);
-          if (e.fade <= 0) { ctx.scene.remove(e.root, e.shadow); e.mats.forEach(m => m.dispose()); e.shadow.geometry.dispose(); e.shadow.material.dispose(); list.splice(i, 1); continue; }
+          e.burn = Math.min(1, e.burn + dt / .6);
+          const glow = Math.sin(Math.PI * Math.min(1, e.burn * 1.6));
+          e.mats.forEach(m => { m.opacity = 1 - Math.pow(e.burn, 1.4); if (m.emissive) { m.emissive.setRGB(1, .36, .1); m.emissiveIntensity = glow * 3.5; } });
+          e.shadow.material.opacity = 1 - e.burn;
+          if (e.burn >= 1) { ctx.scene.remove(e.root, e.shadow); e.mats.forEach(m => m.dispose()); e.shadow.geometry.dispose(); e.shadow.material.dispose(); list.splice(i, 1); continue; }
         }
       }
 
       // a hit knocks them back for a moment
       e.flinchV += (-120 * e.flinch - 16 * e.flinchV) * dt; e.flinch += e.flinchV * dt;
+      e.shoveV += (-60 * e.shove - 12 * e.shoveV) * dt; e.shove += e.shoveV * dt;
 
-      e.root.position.set(e.x, e.y, e.z);
+      e.root.position.set(e.x + e.shove, e.y, e.z);
       e.root.rotation.set(e.tip - e.flinch * .35, e.yaw, 0, 'YXZ');
       e.shadow.position.set(e.x, gy + .01, e.z);
       const air = clamp((e.y - gy) / 3, 0, 1); e.shadow.scale.setScalar(1 - air * .6);
-      if (e.state !== 'dead' || !e.mats) e.shadow.material.opacity = 1 - air * .8;
+      if (!e.burning) e.shadow.material.opacity = 1 - air * .8;
 
       const A = e.acts[e.ci], B = e.acts[e.ci ^ 1];
       A.time = segTime(e.cur); B.time = segTime(e.prev);
@@ -184,16 +197,21 @@ export function createSquad(ctx){
     return best;
   }
 
-  function hit(e, part){
+  // dir: the bullet's direction on screen, so the body goes the way the round pushed it
+  function hit(e, part, dir = {x: 0, y: 0}){
     if (!e.alive) return false;
-    e.hp -= part === 'head' ? 3 : 1;
-    e.flinchV += part === 'head' ? 9 : 6;
+    const head = part === 'head';
+    e.hp -= head ? 3 : 1;
+    e.flinchV += head ? 9 : 6; e.shoveV += dir.x * 4;
     if (e.hp > 0) {
       if (e.state === 'aim' || e.state === 'kneel') e.timer += .35;   // it puts them off their shot
       return false;
     }
-    e.alive = false; e.state = 'dead'; e.timer = 2.4; e.tipV = part === 'head' ? 2.5 : 1.2;
-    e.yawT = e.yaw; play(e, 'drop', .08); e.cur.t = .05;
+    const f = head ? 1.35 : 1;
+    e.alive = false; e.state = 'dead'; e.timer = 1.05;
+    e.kv.set(dir.x * rand(6, 9) * f, 0, -rand(5, 8) * f); e.vy = rand(5, 7) * f; e.y += .02;
+    e.spin = rand(-5, 5) * f; e.tipV = head ? 10 : 7;
+    play(e, 'drop', .06); e.cur.t = .05;
     return true;
   }
 

@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import * as EN from './enemies.js?v=3';
+import * as EN from './enemies.js?v=4';
 
 // start fetching the model the moment this module is imported (the button is hovered)
 const gltfP = new GLTFLoader().loadAsync(new URL('../models/9mm.glb', import.meta.url).href);
@@ -50,6 +50,12 @@ let laser = null, reveal = null, squad = null, kills = 0, hurt = 0, killsEl, ste
 const wave = {on: false, next: 0};
 let grab = null, hover = null, loose = null, spawnTimer = 0;
 const mouse = {x: 0, y: 0, in: false};
+// Overdrive: shoot or click the seal next to "Hi I'm Cody" and the gun runs hot for 30 s:
+// full auto, endless ammo, glowing. trigHeld keeps it firing while the button is down.
+const OD_TIME = 30;
+const od = {on: false, end: 0, heat: 0, mats: null, light: null};
+let trigHeld = false, slow = 0, embers = [], rings = [], ebullets = [], odEl = null;
+const streak = {n: 0, t: 0, banner: null};
 
 // ---------------------------------------------------------------- tweens
 const tweens = [];
@@ -154,13 +160,14 @@ const S = {
     if (f) this.fric.fl.frequency.setTargetAtTime(f * .7, T, .04);
   },
   tick(g = .08){ this.n({type: 'bandpass', f: rand(1300, 2000), q: 3.5, gain: g * 1.6, d: .018}); this.n({type: 'lowpass', f: 600, gain: g, d: .012}); },
-  shot(){
+  shot(auto){
     if (!this.ac) return;
-    const b = this.dirty(2.5);
+    const b = this.dirty(auto ? 1.2 : 2.5);
     this.n({type: 'highpass', f: 700, gain: 2.4, a: .0004, d: .014, dest: b, echo: .5});           // the crack
     this.n({type: 'lowpass', f: 3600, f2: 240, q: .7, gain: 2.2, a: .001, d: .22, dest: b, wet: .9, echo: .8}); // the blast
     this.o({f: 128, f2: 36, gain: 2.4, d: .3, dest: b});                                            // the thump in your chest
     this.o({type: 'triangle', f: 56, f2: 25, gain: 1.4, d: .6, dest: b});                           // sub
+    if (auto) { this.metal(.01, 900, .25, .05); return; }                                            // full auto: no time for the room to ring out
     this.n({t: .008, type: 'bandpass', f: 520, f2: 140, q: .6, gain: .8, a: .01, d: 1.3, wet: 1.4}); // the room rumbling after
     this.metal(.012, 900, .4, .08); this.click(.016, 2600, .45);                                     // the slide slamming back and forward
   },
@@ -177,7 +184,32 @@ const S = {
   },
   hitBody(){ this.n({type: 'lowpass', f: 700, gain: 1.1, d: .07}); this.o({f: 105, f2: 50, gain: 1, d: .11}); this.n({type: 'bandpass', f: 1500, q: 1.2, gain: .35, d: .035}); },
   hitHead(){ this.hitBody(); this.metal(0, 3200, .38, .16, .3); this.n({type: 'highpass', f: 2500, gain: .3, d: .02}); },
-  kill(){ this.o({t: .02, type: 'triangle', f: 880, gain: .16, d: .18}); this.o({t: .09, type: 'triangle', f: 1318, gain: .14, d: .3}); },
+  kill(head){
+    const b = this.dirty(1.5);                                     // a body blow you feel, then the confirm chime
+    this.o({f: 78, f2: 28, gain: head ? 2.4 : 1.9, d: .45, dest: b});
+    this.n({type: 'lowpass', f: 2200, f2: 160, gain: head ? 1.8 : 1.4, d: .3, dest: b, wet: .7});
+    this.n({t: .01, type: 'bandpass', f: 1400, q: 1.4, gain: .5, d: .06});
+    this.o({t: .02, type: 'triangle', f: 880, gain: .16, d: .18}); this.o({t: .09, type: 'triangle', f: 1318, gain: .14, d: .3});
+  },
+  streak(n){                                                       // each kill in a streak stabs a step higher
+    const f = 330 * Math.pow(2, Math.min(n - 2, 6) / 6), b = this.dirty(1.5);
+    this.o({type: 'sawtooth', f, gain: .22, d: .35, wet: .5}); this.o({type: 'sawtooth', f: f * 1.5, gain: .16, d: .4, wet: .5});
+    this.o({f: 60, f2: 30, gain: 1.6, d: .5, dest: b}); this.n({type: 'lowpass', f: 1200, f2: 100, gain: 1, d: .5, dest: b, wet: 1});
+  },
+  burn(){
+    this.n({type: 'bandpass', f: 500, f2: 2600, q: .8, gain: .55, a: .06, d: .5, wet: .5});
+    for (let i = 0; i < 7; i++) this.n({t: rand(0, .55), type: 'highpass', f: rand(2500, 5000), gain: rand(.06, .18), d: .012});
+  },
+  near(){ this.n({type: 'bandpass', f: rand(2600, 4200), f2: 800, q: 6, gain: .22, d: .12}); this.n({type: 'lowpass', f: 900, gain: .25, d: .03}); },
+  odOn(){
+    const b = this.dirty(3);
+    this.n({type: 'bandpass', f: 180, f2: 5200, q: 2, gain: .7, a: .38, d: .1});           // charging up
+    this.o({type: 'sawtooth', f: 70, f2: 700, gain: .28, a: .4, d: .08});
+    this.o({t: .42, f: 92, f2: 26, gain: 2.8, d: 1, dest: b});                               // and it goes
+    this.n({t: .42, type: 'lowpass', f: 3000, f2: 120, gain: 2.4, d: .8, dest: b, wet: 1.4, echo: .8});
+    this.metal(.43, 1800, .6, .6, .7);
+  },
+  odOff(){ this.o({type: 'sawtooth', f: 520, f2: 50, gain: .22, a: .01, d: .7}); this.n({type: 'bandpass', f: 3200, f2: 180, q: 2, gain: .4, d: .6}); this.click(.55, 2000, .4); },
   thud(i = 1){ this.o({f: 72, f2: 34, gain: 1.1 * i, d: .3}); this.n({type: 'lowpass', f: 500, f2: 120, gain: .9 * i, d: .16}); this.n({t: .01, type: 'bandpass', f: 900, q: 1, gain: .2 * i, d: .05}); },
   take(){ this.n({type: 'bandpass', f: 300, f2: 2600, q: 1, gain: .3, a: .15, d: .25}); this.metal(.32, 700, .4, .1); this.click(.33, 2600, .4); },
   stopBack(i){ this.metal(0, 760, .4 * i, .08); this.o({f: 160, f2: 80, gain: .45 * i, d: .05}); },
@@ -361,24 +393,49 @@ function hitLetter(b, c){
   shake = Math.max(shake, c.script ? .8 : .45);
   b.power -= c.script ? 2 : 1;
 }
-// a man down range: a body hit staggers him, two put him down, one in the head does it at once
+// a man down range: a body hit staggers him, two put him down, one in the head does it at once.
+// A kill throws him back, freezes the frame for a beat, rings out a shockwave and counts toward a streak.
+const STREAK = ['', '', 'Double kill', 'Triple kill', 'Multi kill', 'Rampage', 'Rampage', 'Annihilation'];
 function hitEnemy(b, h){
-  const px = b.x0 + b.dx * b.t, py = b.y0 + b.dy * b.t, head = h.part === 'head';
+  const px = b.x0 + b.dx * b.t, py = b.y0 + b.dy * b.t, head = h.part === 'head', ang = Math.atan2(b.dy, b.dx);
   b.power = 0;
-  const killed = squad.hit(h.e, h.part);
+  const killed = squad.hit(h.e, h.part, {x: b.dx, y: b.dy});
   head ? S.hitHead() : S.hitBody();
-  for (let i = 0; i < 14; i++) {
-    const a = Math.atan2(b.dy, b.dx) + rand(-.9, .9), sp = rand(60, 420);
-    puffs.push({x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, r: rand(.8, 2.4), grow: 0, life: 0, max: rand(.25, .6), col: '#5b5048', drag: 3, g: 700});
+  for (let i = 0; i < (killed ? 26 : 14); i++) {
+    const a = ang + rand(-.9, .9), sp = rand(60, killed ? 620 : 420);
+    puffs.push({x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, r: rand(.8, 2.6), grow: 0, life: 0, max: rand(.25, .7), col: '#5b5048', drag: 3, g: 700});
   }
   smokeAt(px, py, b.dx * 60, -20, 6, 40, .7, .25);
-  if (head) spark(px, py, 8, Math.atan2(b.dy, b.dx), .8, 150, 600, .6);
+  spark(px, py, head ? 14 : 6, ang, .8, 150, head ? 800 : 500, .6);
+  glow(px, py, killed ? 110 : 50, .1);
   marks.push({x: px, y: py, life: 0, kill: killed, head});
-  shake = Math.max(shake, killed ? .55 : .35);
-  if (killed) {
-    S.kill(); kills++; killsEl.textContent = kills;
-    popups.push({x: px, y: py - 18, life: 0, text: head ? 'Headshot' : 'Down'});
-    if (head) freeze = Math.max(freeze, .05);
+  shake = Math.max(shake, killed ? (head ? 1 : .8) : .35);
+  if (!killed) return;
+  kills++; killsEl.textContent = kills;
+  S.kill(head);
+  freeze = Math.max(freeze, head ? .09 : .06); punch = Math.max(punch, .5);
+  rings.push({x: px, y: py, life: 0, max: .45, r: head ? 170 : 130});
+  for (let i = 0; i < 10; i++) smokeAt(px, py, Math.cos(ang) * rand(80, 320) + rand(-80, 80), rand(-120, 40), rand(6, 12), rand(60, 120), rand(.7, 1.3), .2);
+  popups.push({x: px, y: py - 18, life: 0, text: head ? 'Headshot' : 'Down'});
+  streak.n = now - streak.t < 2.2 ? streak.n + 1 : 1; streak.t = now;
+  if (streak.n >= 2) {
+    streak.banner = {t: now, text: STREAK[Math.min(streak.n, STREAK.length - 1)], sub: '×' + streak.n};
+    S.streak(streak.n);
+    if (streak.n >= 3) slow = Math.max(slow, .45);   // big streaks drop into slow motion for a moment
+  }
+}
+// an enemy round coming at you: a tracer that tears into the page somewhere near the gun
+function stepEnemyBullets(dt){
+  for (let i = ebullets.length - 1; i >= 0; i--) {
+    const b = ebullets[i]; b.t += dt * 4200;
+    if (b.t < b.len) continue;
+    ebullets.splice(i, 1);
+    const x = b.x0 + b.dx * b.len, y = b.y0 + b.dy * b.len;
+    if (x > 4 && x < W - 4 && y > 4 && y < H - 4) {
+      spark(x, y, 9, Math.atan2(-b.dy, -b.dx), 1, 120, 600, .7); glow(x, y, 40, .06);
+      if (Math.random() < .5) hole(x, y, b.dx, b.dy);
+      knock(x, y, false); S.near();
+    }
   }
 }
 // nothing stopped it: it hits the wall at the edge of the room
@@ -453,6 +510,21 @@ function stepSparks(dt){
     m.x += (m.vx + Math.sin(now * .4 + m.ph) * 5) * dt; m.y += m.vy * dt;
     if (m.y < -4) { m.y = H + 4; m.x = rand(0, W); } if (m.x < -4) m.x = W + 4; if (m.x > W + 4) m.x = -4;
   }
+}
+// embers: what is left of a body as it burns away. They rise, drift and cool from white to red.
+function burnAt(x, y, n, spreadX){
+  for (let i = 0; i < n; i++) embers.push({x: x + rand(-spreadX, spreadX), y: y + rand(-6, 6), vx: rand(-60, 60), vy: rand(-220, -40), life: 0, max: rand(.6, 1.5), r: rand(.8, 2.2), ph: rand(0, 7)});
+  if (embers.length > 1400) embers.splice(0, embers.length - 1400);
+}
+function stepEmbers(dt){
+  const dr = Math.exp(-1.6 * dt);
+  for (let i = embers.length - 1; i >= 0; i--) {
+    const p = embers[i]; p.life += dt;
+    if (p.life > p.max) { embers.splice(i, 1); continue; }
+    p.vx = p.vx * dr + Math.sin(now * 3 + p.ph) * 90 * dt; p.vy = p.vy * dr - 140 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  for (let i = rings.length - 1; i >= 0; i--) if ((rings[i].life += dt) > rings[i].max) rings.splice(i, 1);
 }
 function initMotes(){
   motes = RM ? [] : Array.from({length: 46}, () => ({x: rand(0, W), y: rand(0, H), vx: rand(-5, 5), vy: rand(-9, -2), r: rand(.6, 1.7), ph: rand(0, 7)}));
@@ -570,6 +642,30 @@ function draw2D(){
     gr.addColorStop(0, `rgba(255,240,210,${.9 * k})`); gr.addColorStop(.25, `rgba(255,170,70,${.45 * k})`); gr.addColorStop(1, 'rgba(255,90,20,0)');
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 7); ctx.fill();
   }
+  for (const p of embers) {
+    const k = 1 - p.life / p.max;
+    ctx.fillStyle = k > .7 ? '#fff1d0' : k > .4 ? '#ffb347' : '#ff4a1c';
+    ctx.globalAlpha = Math.min(1, k * 1.8);
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (.6 + k * .6), 0, 7); ctx.fill();
+  }
+  for (const g of rings) {                            // kill shockwave
+    const k = g.life / g.max, e = 1 - Math.pow(1 - k, 3);
+    ctx.globalAlpha = (1 - k) * .8; ctx.strokeStyle = '#ffb36a'; ctx.lineWidth = 3 * (1 - k) + .5;
+    ctx.beginPath(); ctx.arc(g.x, g.y, 12 + g.r * e, 0, 7); ctx.stroke();
+  }
+  for (const b of ebullets) {                         // incoming tracers
+    const t = Math.min(b.t, b.len), hx = b.x0 + b.dx * t, hy = b.y0 + b.dy * t, tail = Math.min(t, 140);
+    ctx.globalAlpha = .95; ctx.strokeStyle = '#ff6a3a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(hx - b.dx * tail, hy - b.dy * tail); ctx.lineTo(hx, hy); ctx.stroke();
+  }
+  if (od.on) {                                        // the gun running hot
+    const c = project(rig, {}), left = od.end - now, flick = left < 3 && Math.sin(now * 40) < 0 ? .35 : 1;
+    const r = clamp(W * .14, 160, 300), a = (.22 + od.heat * .25 + Math.sin(now * 9) * .05) * flick;
+    const gr = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+    gr.addColorStop(0, `rgba(255,120,50,${a})`); gr.addColorStop(.5, `rgba(255,60,20,${a * .4})`); gr.addColorStop(1, 'rgba(255,40,10,0)');
+    ctx.globalAlpha = 1; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   for (const p of sparks) {
     const k = 1 - p.life / p.max;
     ctx.strokeStyle = k > .65 ? '#fff6e0' : k > .35 ? '#ffc35a' : '#ff6a22';
@@ -598,6 +694,24 @@ function draw2D(){
     ctx.fillText(p.text, p.x, p.y - k * 40);
   }
   ctx.textAlign = 'left'; ctx.globalAlpha = 1;
+  if (od.on) {                                        // warm edges while it lasts
+    const gr = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .4, W / 2, H / 2, Math.max(W, H) * .8);
+    gr.addColorStop(0, 'rgba(255,80,20,0)'); gr.addColorStop(1, `rgba(255,80,20,${.16 + Math.sin(now * 6) * .04})`);
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  }
+  if (streak.banner) {
+    const B = streak.banner, k = (now - B.t) / 1.5;
+    if (k >= 1) streak.banner = null;
+    else {
+      const sc = k < .1 ? lerp(1.7, 1, easeOut(k / .1)) : 1;
+      ctx.save(); ctx.translate(W / 2, H * .2); ctx.scale(sc, sc); ctx.textAlign = 'center';
+      ctx.globalAlpha = k < .75 ? 1 : 1 - (k - .75) / .25;
+      ctx.font = '700 48px Geist, system-ui, sans-serif'; ctx.shadowColor = 'rgba(255,70,30,.85)'; ctx.shadowBlur = 28;
+      ctx.fillStyle = '#ff5a3c'; ctx.fillText(B.text.toUpperCase(), 0, 0);
+      ctx.shadowBlur = 0; ctx.font = '600 16px Geist, system-ui, sans-serif'; ctx.fillStyle = '#f3e9d8'; ctx.fillText(B.sub, 0, 30);
+      ctx.restore(); ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    }
+  }
 
   if (!mouse.in) return;
   const mx = mouse.x, my = mouse.y, ink = 'rgba(255,246,232,';
@@ -630,6 +744,7 @@ const floorAt = z => -(camera.position.z - z) * tanHalf + .004;
 // free bodies: spent cases, live rounds, dropped magazines
 const bodies = [];
 function eject(live){
+  for (let i = 0; bodies.length > 40 && i < bodies.length; i++) if (bodies[i].kind !== 'mag') { scene.remove(bodies[i].m); bodies.splice(i, 1); }
   const m = new THREE.Group();
   m.add(new THREE.Mesh(casingGeo, casingMat));
   if (live) { const tip = new THREE.Mesh(tipGeo, tipMat); tip.position.y = .13; m.add(tip); }
@@ -652,7 +767,7 @@ function stepBodies(dt){
     if (b.kind !== 'mag' && b.bounces < 3 && b.m.position.y < floor && b.v.y < 0) {
       const i2 = clamp(-b.v.y / (900 * kpx), .15, 1);
       b.m.position.y = floor; b.v.y *= -.36; b.v.x *= .6; b.w.multiplyScalar(.6); b.bounces++;
-      S.casing(i2, b.kind === 'round' ? .7 : 1);
+      if (!od.on || Math.random() < .3) S.casing(i2, b.kind === 'round' ? .7 : 1);
     }
     if (b.m.position.y < floor - 4) { scene.remove(b.m); bodies.splice(i, 1); }
   }
@@ -797,8 +912,9 @@ function stepSlide(dt){
     const px = gun.x;
     if (gun.cycling) {
       gun.ct += h;
-      gun.x = gun.ct < CYC_B ? easeOut(gun.ct / CYC_B) : 1 - easeIn(clamp((gun.ct - CYC_B) / CYC_F, 0, 1));
-      if (gun.ct >= CYC_B && !gun.peak) { gun.peak = true; gun.feedReady = true; if (gun.spent) { gun.spent = false; eject(false); } gun.hammer = 1; }
+      const cb = od.on ? CYC_B * .7 : CYC_B, cf = od.on ? CYC_F * .7 : CYC_F;
+      gun.x = gun.ct < cb ? easeOut(gun.ct / cb) : 1 - easeIn(clamp((gun.ct - cb) / cf, 0, 1));
+      if (gun.ct >= cb && !gun.peak) { gun.peak = true; gun.feedReady = true; if (gun.spent) { gun.spent = false; eject(false); } gun.hammer = 1; }
       gun.v = (gun.x - px) / h;
     } else {
       if (held) {
@@ -826,13 +942,13 @@ function stepSlide(dt){
       }
       if (gun.x >= .95) gun.feedReady = true;
     } else if (gun.x < px) {
-      if (!held && px >= .92 && gun.x < .92 && gun.feedReady && gun.magIn && gun.magAmmo === 0) {
+      if (!held && !od.on && px >= .92 && gun.x < .92 && gun.feedReady && gun.magIn && gun.magAmmo === 0) {
         gun.locked = true; gun.x = .92; gun.v = 0; gun.feedReady = false; gun.cycling = false; gun.queued = -1;
         S.lockBack(); rec.vx += 1.2; shake = Math.max(shake, .35); updateHud();
         const r = project(slideB, {}); spark(r.x, r.y, 10, -Math.PI / 2, 1.2, 120, 450);
         continue;
       }
-      if (px >= .55 && gun.x < .55 && gun.feedReady && gun.magIn && gun.magAmmo > 0) {
+      if (px >= .55 && gun.x < .55 && gun.feedReady && gun.magIn && gun.magAmmo > 0 && !od.on) {
         gun.magAmmo--; gun.feeding = true; gun.feedReady = false; S.strip(); updateHud();
       }
     }
@@ -892,13 +1008,14 @@ async function build(){
       <button class="rg-close" type="button">Put away <kbd>Esc</kbd></button>
       <p class="rg-hint off" aria-live="polite"></p>
       <div class="rg-kills"><b>0</b><span>down</span></div>
+      <div class="rg-od"><span>Overdrive</span><i><b></b></i><em>30</em></div>
       <div class="rg-ammo"><b>0</b><span class="rg-ch"></span><i class="rg-pips"></i></div>
       <p class="rg-credit">9 mm by Slava Zemlyanik · Enemy by DJMaesen, CC BY 4.0</p>
     </div>`;
   document.body.append(root);
   [pileCv, cv3, cv2] = root.querySelectorAll('canvas');
   ctx = cv2.getContext('2d'); pctx = pileCv.getContext('2d');
-  ammoEl = root.querySelector('.rg-ammo b'); chamberEl = root.querySelector('.rg-ch'); pipsEl = root.querySelector('.rg-pips'); hintEl = root.querySelector('.rg-hint'); killsEl = root.querySelector('.rg-kills b');
+  ammoEl = root.querySelector('.rg-ammo b'); chamberEl = root.querySelector('.rg-ch'); pipsEl = root.querySelector('.rg-pips'); hintEl = root.querySelector('.rg-hint'); killsEl = root.querySelector('.rg-kills b'); odEl = root.querySelector('.rg-od');
   pipsEl.innerHTML = '<i></i>'.repeat(MAG);
   root.querySelector('.rg-close').addEventListener('click', e => { e.stopPropagation(); close(); });
   root.addEventListener('pointerdown', e => {
@@ -923,6 +1040,7 @@ async function build(){
   const fill = new THREE.DirectionalLight(0xdfe6ff, .5); fill.position.set(5, -2, 4); scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffd2a0, 2.2); rim.position.set(3, 4, -6); scene.add(rim);   // edge light so the black gun reads on the dark room
   flashLight = new THREE.PointLight(0xffa040, 0, 0, 2); scene.add(flashLight);
+  od.light = new THREE.PointLight(0xff4a18, 0, 0, 2); scene.add(od.light);
 
   const [gltf] = await Promise.all([gltfP, EN.load()]);
   puffImg = puffSprite();
@@ -998,15 +1116,26 @@ async function build(){
         smokeAt(x, y, Math.cos(ang) * 120, -20, 4, 50, 1.2, .2);
         S.enemyShot(x / W * 2 - 1, 1 + (-e.z - 4) / 12);
         hurt = Math.min(1, hurt + .7); shake = Math.max(shake, .35);
+        const tx = rand(W * .45, W * 1.02), ty = rand(H * .12, H * .95), L = Math.hypot(tx - x, ty - y) || 1;
+        ebullets.push({x0: x, y0: y, dx: (tx - x) / L, dy: (ty - y) / L, len: L, t: 0});
       },
       land(x, y, e){
         S.thud(.9); shake = Math.max(shake, .3);
         for (let i = 0; i < 10; i++) { const s = i % 2 ? 1 : -1; smokeAt(x + s * rand(10, 40), y - rand(0, 8), s * rand(60, 260), rand(-60, -10), rand(6, 12), rand(40, 80), rand(.6, 1.2), .22); }
       },
-      bodyFall(e){
-        S.thud(.6);
+      bodyFall(e, k = 1){
+        S.thud(.7 * k); shake = Math.max(shake, .3 * k);
         const p = projectV(e.hips.getWorldPosition(new THREE.Vector3()), {});
-        for (let i = 0; i < 8; i++) smokeAt(p.x + rand(-40, 40), p.y + rand(0, 20), rand(-120, 120), rand(-50, -10), rand(6, 10), rand(40, 70), rand(.7, 1.3), .18);
+        for (let i = 0; i < 10; i++) smokeAt(p.x + rand(-50, 50), p.y + rand(0, 20), rand(-160, 160), rand(-60, -10), rand(6, 12), rand(40, 80), rand(.7, 1.4), .2);
+      },
+      burn(e){                    // the body burns away: embers off every bone, a puff of ash, a crackle
+        S.burn();
+        const v = new THREE.Vector3(), p = {};
+        e.root.updateMatrixWorld(true);
+        e.bones.forEach((b, i) => { if (i % 2) return; projectV(b.getWorldPosition(v), p); burnAt(p.x, p.y, 4, 6); });
+        projectV(e.hips.getWorldPosition(v), p);
+        glow(p.x, p.y, 120, .25);
+        for (let i = 0; i < 8; i++) smokeAt(p.x + rand(-40, 40), p.y + rand(-30, 10), rand(-40, 40), rand(-90, -30), rand(8, 14), rand(30, 60), rand(1, 1.8), .16);
       }
     }
   });
@@ -1043,9 +1172,55 @@ function pickAt(){
   }
   return null;
 }
+function sealBox(){
+  const s = document.querySelector('#hero .seal'); if (!s) return null;
+  const r = s.getBoundingClientRect(); return r.width ? {x: r.left - 14, y: r.top - 14, w: r.width + 28, h: r.height + 28} : null;
+}
+function overdrive(){
+  if (od.on || !active || leaving) return;
+  od.on = true; od.end = now + OD_TIME; od.heat = 0;
+  gun.locked = false;
+  if (!od.mats) { od.mats = []; rig.traverse(o => { if (o.isMesh && o.material.emissive && !od.mats.some(m => m[0] === o.material)) od.mats.push([o.material, o.material.emissive.clone(), o.material.emissiveIntensity]); }); }
+  root.classList.add('od'); document.documentElement.classList.add('rg-od-on');
+  S.odOn(); freeze = .1; shake = 1; punch = .8; glare = 1.6;
+  const b = sealBox(), c = project(rig, {});
+  if (b) { const x = b.x + b.w / 2, y = b.y + b.h / 2; rings.push({x, y, life: 0, max: .7, r: 260}); spark(x, y, 40, 0, Math.PI, 200, 1000); glow(x, y, 180, .3); burnAt(x, y, 40, 20); }
+  rings.push({x: c.x, y: c.y, life: 0, max: .6, r: 220});
+  streak.banner = {t: now, text: 'Overdrive', sub: 'Full auto · unlimited ammo · 30 s'};
+  updateHud();
+}
+function overdriveEnd(quiet){
+  if (!od.on) return;
+  od.on = false; trigHeld = false;
+  if (od.mats) od.mats.forEach(([m, e, i]) => { m.emissive.copy(e); m.emissiveIntensity = i; });
+  od.light.intensity = 0;
+  root.classList.remove('od'); document.documentElement.classList.remove('rg-od-on');
+  if (quiet) return;
+  S.odOff();
+  if (gun.magIn && gun.magAmmo > 0 && !gun.chambered) { gun.magAmmo--; gun.chambered = true; }   // it hands you back a loaded gun
+  updateHud();
+}
+function stepOverdrive(dt){
+  if (!od.on) return;
+  const left = od.end - now;
+  if (left <= 0) return overdriveEnd();
+  od.heat = Math.max(0, od.heat - dt * .6);
+  const flick = left < 3 && Math.sin(now * 40) < 0 ? .3 : 1, pulse = (.7 + Math.sin(now * 9) * .3) * flick;
+  od.mats.forEach(([m]) => { m.emissive.setRGB(1, .3, .08); m.emissiveIntensity = (.35 + od.heat * .9) * pulse; });
+  muzzle.getWorldPosition(od.light.position); od.light.position.z += 1.2; od.light.intensity = (14 + od.heat * 30) * pulse;
+  if (Math.random() < dt * (20 + od.heat * 40)) {     // heat shimmering off the gun
+    const a = project(muzzle, {}), b = project(breech, {}), k = Math.random();
+    burnAt(lerp(a.x, b.x, k), lerp(a.y, b.y, k) - 6, 1, 4);
+  }
+  odEl.querySelector('b').style.transform = `scaleX(${(left / OD_TIME).toFixed(3)})`;
+  odEl.querySelector('em').textContent = Math.ceil(left);
+  if (trigHeld && !grab && !reveal) fire();           // full auto: keep pulling while the button is down
+}
 function press(){
   if (!active || leaving || gun.enter > .02) return;
   if (reveal) { if (reveal.phase === 'wait' && nearGun()) takeGun(); return; }
+  const sb = sealBox();
+  if (!od.on && sb && mouse.x > sb.x && mouse.x < sb.x + sb.w && mouse.y > sb.y && mouse.y < sb.y + sb.h) { overdrive(); return; }
   const h = pickAt();
   if (h === 'mag') {
     grab = {type: 'mag'};
@@ -1059,9 +1234,10 @@ function press(){
   } else if (h === 'slide') {
     grab = {type: 'slide', mx: mouse.x, my: mouse.y, x0: gun.x, target: gun.x};
     S.grabSlide();
-  } else fire();
+  } else { trigHeld = true; fire(); }
 }
 function release(){
+  trigHeld = false;
   if (!grab) return;
   const g = grab; grab = null; S.friction(0);
   if (g.type === 'mag' && loose) {
@@ -1077,6 +1253,7 @@ function release(){
 function fire(){
   if (!active || leaving) return;
   if (gun.cycling) { gun.queued = now; return; }           // pulled during the cycle: it goes as soon as it is back in battery
+  if (od.on) { gun.locked = false; if (gun.x <= .02) gun.chambered = true; }   // overdrive: there is always another round
   if (gun.x > .02 || gun.locked) return;                   // out of battery: the trigger is disconnected
   const da = gun.hammer < 1;                               // hammer down: a longer, heavier double-action pull
   gun.trig = 1; tween(da ? .2 : .12, e => gun.trig = 1 - e, easeOut, .04);
@@ -1084,12 +1261,30 @@ function fire(){
   gun.chambered = false; gun.spent = true; gun.hammer = 0; gun.cycling = true; gun.peak = false; gun.ct = 0; gun.queued = -1;
   rig.updateMatrixWorld(true);
   const r = barrelRay({});                                 // the bullet goes where the barrel points, not to the mouse
-  rec.vr -= 17 + rand(0, 4); rec.vx += 6;
-  shake = Math.max(shake, .8); spread = 1; punch = .55; glare = 1;
-  S.shot(); updateHud();
+  if (od.on) {                                             // full auto sprays a little and kicks less per round
+    const j = rand(-.03, .03), c = Math.cos(j), sn = Math.sin(j), dx = r.dx * c - r.dy * sn; r.dy = r.dx * sn + r.dy * c; r.dx = dx;
+    rec.vr -= 8 + rand(0, 3); rec.vx += 3; od.heat = Math.min(1, od.heat + .06);
+    shake = Math.max(shake, .55); spread = 1; punch = .35; glare = .6;
+  } else {
+    rec.vr -= 17 + rand(0, 4); rec.vx += 6;
+    shake = Math.max(shake, .8); spread = 1; punch = .55; glare = 1;
+  }
+  S.shot(od.on); updateHud();
   const len = edgeT(r.x0, r.y0, r.dx, r.dy);
   // the men stand between you and the page, so anyone on the line takes the round before the letters do
   const eh = squad && squad.hitTest(r.x0, r.y0, r.dx, r.dy, len), hits = eh ? [eh] : rayHits(r.x0, r.y0, r.dx, r.dy, len);
+  if (!od.on) {                                            // shooting the seal works too
+    const sb = sealBox(), first = hits.length ? hits[0].t : len;
+    if (sb) {
+      let t0 = 0, t1 = first;
+      for (const [o, d, lo, w] of [[r.x0, r.dx, sb.x, sb.w], [r.y0, r.dy, sb.y, sb.h]]) {
+        if (Math.abs(d) < 1e-6) { if (o < lo || o > lo + w) t0 = t1 + 1; continue; }
+        let a = (lo - o) / d, b = (lo + w - o) / d; if (a > b) [a, b] = [b, a];
+        t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      }
+      if (t0 <= t1) setTimeout(overdrive, t0 / 9);
+    }
+  }
   bullets.push({x0: r.x0, y0: r.y0, dx: r.dx, dy: r.dy, len, t: 0, speed: 9000, power: 4, hits});
   if (!steps.fired) { steps.fired = true; wave.on = true; wave.next = now + 1.8; steps.wave = now + 1.8; }
   const ang = Math.atan2(r.dy, r.dx);
@@ -1110,6 +1305,10 @@ function fire(){
 
 // ---------------------------------------------------------------- HUD
 function updateHud(){
+  if (od.on) {
+    ammoEl.textContent = '∞'; chamberEl.textContent = 'overdrive';
+    [...pipsEl.children].forEach(p => p.classList.add('on')); root.classList.remove('empty'); return;
+  }
   ammoEl.textContent = gun.magAmmo + (gun.chambered ? 1 : 0);
   chamberEl.textContent = gun.magIn ? (gun.chambered ? 'in mag + 1 chambered' : 'in mag, chamber empty') : 'no magazine';
   [...pipsEl.children].forEach((p, i) => p.classList.toggle('on', gun.magIn && i < gun.magAmmo));
@@ -1120,6 +1319,7 @@ let lastHint = '';
 function stateHint(){
   if (reveal) return reveal.phase === 'wait' ? ['2', 'Click the gun to take it'] : null;
   if (gun.enter > .02) return null;
+  if (od.on) return ['∞', 'Overdrive. Hold the trigger down'];
   if (grab && grab.type === 'mag') return ['3', loose && loose.state === 'guided' ? 'Push it up until it clicks' : 'Bring it to the bottom of the grip'];
   if (grab && grab.type === 'slide') return ['4', gun.x > .93 ? 'Now let go' : 'Pull it all the way back'];
   if (!gun.magIn) return loose ? ['3', 'Drag the magazine up into the grip'] : null;
@@ -1168,6 +1368,7 @@ function frame(ms){
   now = ms / 1000; const rdt = Math.min(now - last || 0, 1 / 30); last = now;
   let dt = rdt;
   if (freeze > 0) { freeze -= rdt; dt = 0; }      // hit-stop: a few frames of stillness sell the impact
+  else if (slow > 0) { slow -= rdt; dt *= .3; }    // a big streak drops into slow motion
   runTweens();
   const k = 240, d = 23;
   rec.vr += (-k * rec.r - d * rec.vr) * dt; rec.r += rec.vr * dt;
@@ -1175,7 +1376,7 @@ function frame(ms){
   spread = Math.max(0, spread - dt * 5);
 
   // posture: aim at the cursor when ready to fire, otherwise hold the gun up for the hands to work
-  const needsHands = !!reveal || !!grab || !gun.magIn || gun.locked || (!gun.chambered && !gun.cycling) || loose && loose.state === 'slap';
+  const needsHands = !!reveal || !!grab || loose && loose.state === 'slap' || !od.on && (!gun.magIn || gun.locked || (!gun.chambered && !gun.cycling));
   pose += ((needsHands ? 1 : 0) - pose) * (1 - Math.exp(-dt * 7));
   if (mouse.in && pose < .6 && !grab) {
     rig.updateMatrixWorld(true);
@@ -1204,10 +1405,10 @@ function frame(ms){
   glare = Math.max(0, glare - rdt * 9);
 
   // enemies drop in once you have fired your first shot, a few at a time, more as you drop them
-  if (wave.on && squad && now > wave.next) {
-    const target = Math.min(2 + Math.floor(kills / 3), 4);
-    if (squad.alive() < target && squad.list.length < 6) { squad.spawn(); root.classList.add('fighting'); }
-    wave.next = now + rand(1.3, 2.6);
+  if (wave.on && squad && now > wave.next) {      // overdrive brings more of them, faster
+    const target = Math.min(3 + Math.floor(kills / 3), 6) + (od.on ? 2 : 0);
+    if (squad.alive() < target && squad.list.length < 10) { squad.spawn(); root.classList.add('fighting'); }
+    wave.next = now + (od.on ? rand(.35, .8) : rand(.8, 1.7));
   }
   if (squad) squad.update(dt);
 
@@ -1216,7 +1417,8 @@ function frame(ms){
   camera.position.set((Math.random() - .5) * .05 * sh, (Math.random() - .5) * .05 * sh, 10 - punch * .12);
   root.style.transform = sh > .01 ? `translate(${((Math.random() - .5) * 8 * sh).toFixed(1)}px,${((Math.random() - .5) * 8 * sh).toFixed(1)}px)` : '';
 
-  stepBullets(dt); stepShards(dt); stepPuffs(dt); stepLetters(dt); stepBodies(dt); stepSparks(dt); stepSmoke(dt);
+  stepOverdrive(rdt);
+  stepBullets(dt); stepEnemyBullets(dt); stepEmbers(dt); stepShards(dt); stepPuffs(dt); stepLetters(dt); stepBodies(dt); stepSparks(dt); stepSmoke(dt);
   if (reveal) hover = reveal.phase === 'wait' && nearGun() ? 'gun' : null;
   else if (!grab && !(gun.enter > .02)) hover = pickAt();
   renderer.render(scene, camera);
@@ -1265,6 +1467,7 @@ export async function open(ac, gate){
   root.classList.toggle('intro', !!portal);
   pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.clearRect(0, 0, pileCv.width, pileCv.height);
   shards = []; puffs = []; bullets = []; flashes = []; sparks = []; glows = []; smoke = []; marks = []; popups = []; smokeHeat = 0; hurt = 0;
+  embers = []; rings = []; ebullets = []; slow = 0; trigHeld = false; streak.n = 0; streak.banner = null; overdriveEnd(true);
   kills = 0; killsEl.textContent = '0'; steps.fired = false; steps.wave = 0; wave.on = false; squad.clear();
   splitText();
   Object.assign(gun, {x: 0, v: 0, hammer: 0, trig: 0, magIn: false, magAmmo: 0, chambered: false, spent: false, locked: false, feedReady: false, feeding: false, cycling: false, peak: false, ct: 0, queued: -1, enter: portal ? 0 : 1});
@@ -1281,7 +1484,7 @@ export async function open(ac, gate){
 }
 export async function close(){
   if (!active || leaving) return;
-  leaving = true; grab = null; S.friction(0); clearTimeout(spawnTimer); wave.on = false;
+  leaving = true; grab = null; S.friction(0); clearTimeout(spawnTimer); wave.on = false; overdriveEnd(true);
   if (reveal) { reveal = null; rig.scale.setScalar(rig.userData.scale); portal && portal.finish(); }
   root.classList.add('leaving');
   await tween(.45, e => gun.enter = e, easeIn);
