@@ -19,8 +19,6 @@
 @font-face{font-family:'Estrella';src:url(assets/fonts/estrella-early.otf) format('opentype');font-display:swap}
 .hello{padding-left:.08em}
 .meta h2,.project > h2,.list h2{padding-left:.16em}
-/* Chapter label above each project title */
-[data-chap]::before{content:attr(data-chap);display:block;font:500 13px/1.2 var(--font);letter-spacing:.04em;text-transform:uppercase;color:var(--muted);white-space:pre;margin:0 0 14px calc(-.16 * clamp(64px,6.2vw,100px))}
 .fig{font-size:.56em;margin:0 .03em}
 :root{
   --script:'Estrella','Yellowtail',cursive;
@@ -74,20 +72,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .js .seal:not(.done) img{opacity:0}
 .seal.done canvas{opacity:0}
 .statement{font-weight:400;font-size:clamp(24px,2.4vw,34px);line-height:1.25;letter-spacing:-.015em;max-width:30ch}
-.index{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:36px;font-size:15px}
-.index a{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:2px;transition:border-color .2s}
-.index a span{color:var(--muted);font-variant-numeric:tabular-nums}
-.index a:hover{border-color:var(--ink)}
-.hero{position:relative}
-.strip{position:absolute;left:0;right:0;bottom:28px;display:flex;align-items:center;gap:24px;padding-inline:var(--pad);font-size:15px;white-space:nowrap}
-.strip > span{color:var(--muted);flex:none}
-.strip-in{flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
-.strip-track{display:flex;width:max-content;animation:strip 48s linear infinite}
-.strip-track ul{display:flex;list-style:none}
-.strip-track li{padding-right:40px}
-.strip-track li::after{content:'·';color:var(--muted);padding-left:40px}
-.strip.idle .strip-track{animation-play-state:paused}
-@keyframes strip{to{transform:translateX(-50%)}}
 .hello{font-family:var(--script);font-weight:400;font-size:clamp(88px,9.5vw,156px);line-height:.95;letter-spacing:0}
 
 /* Reveal once, never again: content stays put after it arrives */
@@ -96,14 +80,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .js .hero-in > *{animation:rise 1.1s var(--ease) both}
 .js .hero-in > .hello-wrap{animation-delay:.15s}
 .js .hero-in > .statement{animation-delay:.35s}
-.js .hero-in > .index{animation-delay:.5s}
-.js .hero > .strip{animation:rise 1.1s .7s var(--ease) both}
 .js .rv{opacity:0;transform:translateY(22px);transition:opacity .9s var(--ease),transform .9s var(--ease);transition-delay:calc(var(--i,0) * 70ms)}
 .js .rv.in,.rv-all .rv{opacity:1;transform:none}
-.js .rail > .rv{transform:none;clip-path:inset(100% 0 0 0);transition:opacity .9s var(--ease),clip-path 1s var(--ease);transition-delay:calc(var(--i,0) * 90ms)}
-.js .rail > .rv.in,.rv-all .rail > .rv{clip-path:inset(0 0 0 0)}
-.js .wp{clip-path:inset(-40% 100% -40% -8%);transition:clip-path 1.2s var(--ease)}
-.js .wp.in,.rv-all .wp{clip-path:inset(-40% -8% -40% -8%)}
+.js .rail > .rv{transform:none}
 .rv-all .seal img{opacity:1}
 .progress{position:fixed;left:0;top:0;right:0;height:2px;background:var(--ink);transform:scaleX(0);transform-origin:0 50%;z-index:11;pointer-events:none}
 #dlg[open] #dlg-body > *{animation:rise .5s var(--ease) both}
@@ -167,15 +146,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ig.more a{border-bottom:1px solid var(--line);align-self:flex-start}
 .reel{padding:0;cursor:pointer}
 .reel .dur{position:absolute;left:12px;bottom:12px;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-variant-numeric:tabular-nums}
-.rail img,.rail video{-webkit-user-drag:none;user-select:none}
-.rail.dragging{scroll-snap-type:none;cursor:grabbing}
-.rail.dragging > *{pointer-events:none}
 .pic{padding:0;cursor:zoom-in}
-.pic img,.reel video{transition:transform .7s var(--ease)}
-@media(hover:hover){.pic:hover img,.reel:hover video{transform:scale(1.035)}}
-/* Small label that follows the mouse over media */
-.cur{position:fixed;left:0;top:0;z-index:20;pointer-events:none;padding:6px 12px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:500;opacity:0;scale:.6;transition:opacity .2s,scale .25s var(--ease)}
-.cur.on{opacity:1;scale:1}
+.pic img{transition:opacity .2s}
+.pic:hover img{opacity:.9}
 
 @media(min-width:1024px){
   .project{align-items:stretch}
@@ -237,22 +210,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .foot-base a{grid-column:7/-1;justify-self:end}
 .foot-base a:hover{opacity:.75}
 /* The artwork drifts up into place once, when the footer first arrives */
-.js .foot .foot-bg{opacity:0;transform:translateY(16px);transition:opacity .6s var(--ease),transform .8s var(--ease)}
+.js .foot .foot-bg{opacity:0;transform:translateY(32px);transition:opacity 1.4s var(--ease),transform 1.8s var(--ease)}
 .js .foot.in .foot-bg,.rv-all .foot .foot-bg{opacity:1;transform:none}
 
-/* Curtain: the page lifts away and uncovers the footer underneath */
-@media(min-width:1024px) and (min-height:640px){
-  main{position:relative;z-index:1;background:var(--bg);border-radius:0 0 32px 32px;box-shadow:0 30px 60px -30px rgba(0,0,0,.22)}
-  .foot{position:sticky;bottom:0;z-index:0}
-}
 /* Section dots */
 .dots{position:fixed;right:calc(var(--pad) - 8px);top:50%;transform:translateY(-50%);z-index:10;display:grid;gap:10px}
 .dots a{width:6px;height:6px;border-radius:50%;background:var(--line)}
 .dots a.on{background:var(--ink)}
-.dots a{position:relative}
-.dots a::before{content:attr(data-label);position:absolute;right:16px;top:50%;translate:0 -50%;white-space:nowrap;font-size:13px;padding:3px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted);opacity:0;transform:translateX(6px);transition:opacity .2s,transform .25s var(--ease);pointer-events:none}
-.dots a.on::before{color:var(--ink)}
-.dots:hover a::before,.dots:focus-within a::before{opacity:1;transform:none}
 
 /* Viewer */
 dialog{border:0;padding:0;background:transparent;margin:auto;max-width:92vw;max-height:92vh;overflow:visible}
@@ -282,8 +246,6 @@ dialog video{background:var(--ink)}
   .rail{margin-right:calc(var(--pad) * -1)}
   #design .rail{--rail-h:min(44vh,380px)}
   .rail-nav .hint{display:none}
-  .strip{bottom:20px;gap:16px;font-size:14px}
-  .index{margin-top:28px;display:grid;gap:10px;justify-items:start}
   .lists ul{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
   .dots{display:none}
   .top{background:var(--bg)}
@@ -308,9 +270,7 @@ dialog video{background:var(--ink)}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
-  .js .rv,.js .hero-in > *,.js .top > *,.js .hero > .strip{opacity:1;transform:none;transition:none;animation:none}
-  .js .rail > .rv,.js .wp{clip-path:none}
-  .strip-track{animation:none}
+  .js .rv,.js .hero-in > *,.js .top > *{opacity:1;transform:none;transition:none;animation:none}
 }
 
 /* Secret range (desktop only) */
@@ -365,13 +325,13 @@ dialog video{background:var(--ink)}
 </header>
 
 <nav class="dots" aria-label="Sections">
-  <a data-label="Intro" href="#hero" aria-label="Intro"></a>
-  <a data-label="01 LEGO builds" href="#work" aria-label="LEGO"></a>
-  <a data-label="02 six5.crew reels" href="#six5" aria-label="six5.crew reels"></a>
-  <a data-label="03 six5.crew identity" href="#identity" aria-label="six5.crew identity"></a>
-  <a data-label="04 Posters and illustration" href="#design" aria-label="Posters and illustration"></a>
-  <a data-label="About" href="#about" aria-label="About"></a>
-  <a data-label="Contact" href="#contact" aria-label="Contact"></a>
+  <a href="#hero" aria-label="Intro"></a>
+  <a href="#work" aria-label="LEGO"></a>
+  <a href="#six5" aria-label="six5.crew reels"></a>
+  <a href="#identity" aria-label="six5.crew identity"></a>
+  <a href="#design" aria-label="Posters and illustration"></a>
+  <a href="#about" aria-label="About"></a>
+  <a href="#contact" aria-label="Contact"></a>
 </nav>
 
 <main>
@@ -382,13 +342,11 @@ dialog video{background:var(--ink)}
         <button class="seal" type="button" aria-label="Cody Oe’s horse seal. Click to replay"><canvas aria-hidden="true"></canvas><img src="assets/img/seal.webp" alt="" width="400" height="383"></button>
       </div>
       <p class="statement">I’m a content creator in Singapore who shoots, edits and designs: video from quick reels to long-form, photography and graphics, taken from the first idea to the final post.</p>
-      <nav class="index" aria-label="Work"><a href="#work"><span>01</span>LEGO builds</a><a href="#six5"><span>02</span>six5.crew reels</a><a href="#identity"><span>03</span>six5.crew identity</a><a href="#design"><span>04</span>Posters and illustration</a></nav>
     </div>
-    <div class="strip" aria-label="Content for LEGO, Star Wars, Pokémon, The Lord of the Rings, Dragon Ball and Ninjago"><span>Content for</span><div class="strip-in" aria-hidden="true"><div class="strip-track"><ul><li>LEGO</li><li>Star Wars</li><li>Pokémon</li><li>The Lord of the Rings</li><li>Dragon Ball</li><li>Ninjago</li></ul><ul><li>LEGO</li><li>Star Wars</li><li>Pokémon</li><li>The Lord of the Rings</li><li>Dragon Ball</li><li>Ninjago</li></ul></div></div></div>
   </section>
 
   <section class="screen project frame" id="work">
-    <h2 aria-label="LEGO Builds" data-chap="01   Brand content">Lego builds</h2>
+    <h2 aria-label="LEGO Builds">Lego builds</h2>
     <ol class="flow" aria-label="How a LEGO post gets made"><li><b>Brainstorm</b><span>What can we do with LEGO? Interesting builds and ideas for social.</span></li><li><b>Pitch</b><span>Pitch to the team. Several greenlit, like a real-vehicles-to-LEGO-sets carousel.</span></li><li><b>Plan</b><span>Pick the format: reel, carousel or graphic. Storyboard it.</span></li><li><b>Shoot</b><span>Set design, props and lighting, on a Canon DSLR or phone.</span></li><li><b>Post</b><span>Premiere Pro and Photoshop. Some posts are graphics from existing content.</span></li><li><b>Publish</b><span>Through LEGO’s review for brand safety and IP, then live.</span></li></ol>
     <div class="meta">
       <p>Content for LEGO’s @legobuilds Instagram, including posts for LEGO’s licensed franchises. This is a first look, with a lot more still in production.</p>
@@ -418,7 +376,7 @@ dialog video{background:var(--ink)}
 
   <section class="screen project frame" id="six5">
     <div class="meta">
-      <h2 aria-label="six5.crew reels" data-chap="02   Short-form video">six<span class="fig">5</span>.crew reels</h2>
+      <h2 aria-label="six5.crew reels">six<span class="fig">5</span>.crew reels</h2>
       <!-- DRAFT COPY -->
       <p>Short-form content for a Singapore dance crew. Shot, cut and posted from practice, backstage and everything in between.</p>
       <dl class="facts">
@@ -449,7 +407,7 @@ dialog video{background:var(--ink)}
 
   <section class="screen project frame" id="identity">
     <div class="meta">
-      <h2 aria-label="six5.crew identity" data-chap="03   Identity">six<span class="fig">5</span>.crew identity</h2>
+      <h2 aria-label="six5.crew identity">six<span class="fig">5</span>.crew identity</h2>
       <!-- DRAFT COPY -->
       <p>The crew’s logo system and first merch drop: marks, tees, caps, patches and the tech packs behind them.</p>
       <dl class="facts">
@@ -478,7 +436,7 @@ dialog video{background:var(--ink)}
 
   <section class="screen project frame" id="design">
     <div class="list" id="list">
-      <h2 data-chap="04   Illustration">Posters and illustration</h2>
+      <h2>Posters and illustration</h2>
       <div class="item open"><button type="button" data-set="portraits">Portrait series <span>05</span></button><p>Angel, King, Devil, Saint and a study. Pencil and ink portraits, each with one colour accent.</p></div>
       <div class="item"><button type="button" data-set="code">code. <span>01</span></button><p>Editorial cover, collage and type.</p></div>
       <div class="item"><button type="button" data-set="overthe">Over + The <span>02</span></button><p>Event posters. Cassettes, pagers, smileys and spray paint.</p></div>
@@ -723,55 +681,6 @@ fitRails();
 document.fonts?.ready.then(fitRails);
 addEventListener('load', fitRails);
 
-// Rails can be dragged with a mouse and glide to a stop
-document.querySelectorAll('.rail').forEach(rail => {
-  let x0 = 0, s0 = 0, down = false, moved = false, v = 0, lx = 0, lt = 0, raf = 0;
-  const settle = () => {
-    const kids = [...rail.children], target = kids.reduce((b, c) => Math.abs(c.offsetLeft - rail.scrollLeft) < Math.abs(b.offsetLeft - rail.scrollLeft) ? c : b, kids[0]);
-    rail.scrollTo({left: target ? target.offsetLeft : 0, behavior: RM ? 'auto' : 'smooth'});
-    setTimeout(() => rail.classList.remove('dragging'), 450);
-  };
-  rail.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'mouse' || e.button) return;
-    cancelAnimationFrame(raf); down = true; moved = false; x0 = lx = e.clientX; s0 = rail.scrollLeft; lt = e.timeStamp; v = 0;
-  });
-  addEventListener('pointermove', e => {
-    if (!down) return;
-    const dx = e.clientX - x0;
-    if (!moved && Math.abs(dx) > 6) { moved = true; rail.classList.add('dragging'); }
-    if (!moved) return;
-    rail.scrollLeft = s0 - dx;
-    const dt = Math.max(e.timeStamp - lt, 1); v = .8 * v + .2 * ((lx - e.clientX) / dt); lx = e.clientX; lt = e.timeStamp;
-  });
-  addEventListener('pointerup', () => {
-    if (!down) return; down = false;
-    if (!moved) return;
-    const swallow = e => { e.stopPropagation(); e.preventDefault(); };
-    rail.addEventListener('click', swallow, {capture:true, once:true}); setTimeout(() => rail.removeEventListener('click', swallow, true), 0);
-    let vel = Math.max(-40, Math.min(40, v * 16));
-    const glide = () => { vel *= .92; rail.scrollLeft += vel; Math.abs(vel) > .5 && !RM ? raf = requestAnimationFrame(glide) : settle(); };
-    glide();
-  });
-});
-
-// A small label follows the mouse over anything that opens
-if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-  const cur = Object.assign(document.createElement('div'), {className: 'cur'});
-  document.body.append(cur);
-  let cx = 0, cy = 0, q = 0;
-  addEventListener('pointermove', e => {
-    cx = e.clientX; cy = e.clientY;
-    const t = e.target.closest?.('.rail .reel, .rail .pic');
-    if (t) cur.textContent = t.classList.contains('reel') ? 'Play' : 'View';
-    cur.classList.toggle('on', !!t && !document.querySelector('.rail.dragging'));
-    if (!q) q = requestAnimationFrame(() => { q = 0; cur.style.transform = `translate(${cx + 16}px, ${cy + 18}px)`; });
-  }, {passive:true});
-  document.addEventListener('pointerleave', () => cur.classList.remove('on'));
-}
-
-// The franchise strip only moves while the intro is on screen
-const strip = document.querySelector('.strip');
-if (strip) new IntersectionObserver(([e]) => strip.classList.toggle('idle', !e.isIntersecting)).observe(strip);
 
 // Dots follow the screen in view
 const dots = [...document.querySelectorAll('.dots a')];
@@ -805,7 +714,7 @@ document.querySelectorAll('main > section, #contact').forEach(s => dio.observe(s
   });
 })();
 </script>
-<script src="assets/js/motion.js?v=4"></script>
+<script src="assets/js/motion.js?v=5"></script>
 <script src="assets/js/seal.js"></script>
 </body>
 </html>
