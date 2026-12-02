@@ -14,7 +14,7 @@
     document.querySelectorAll(sel).forEach(el => {
       const k = el.parentElement, n = byParent.get(k) || 0;
       byParent.set(k, n + 1);
-      el.classList.add('rv');
+      el.classList.add(el.matches('h2') ? 'wp' : 'rv'); // titles write in from the left
       el.style.setProperty('--i', Math.min(n, 5));
     });
   });
@@ -38,13 +38,23 @@
     requestAnimationFrame(tick);
   };
 
+  // Titles and rail tiles start fully clipped, which hides them from the observer,
+  // so their parent is watched instead and lets them in.
+  const waiting = new Map();
   const io = new IntersectionObserver(entries => entries.forEach(e => {
     if (!e.isIntersecting) return;
-    e.target.classList.add('in');
-    if (e.target.matches('.stat b, .big')) countUp(e.target);
+    (waiting.get(e.target) || [e.target]).forEach(el => {
+      el.classList.add('in');
+      if (el.matches('.stat b, .big')) countUp(el);
+    });
     io.unobserve(e.target);
-  }), {rootMargin: '0px 0px -8% 0px', threshold: .08});
-  document.querySelectorAll('.rv, .stat b, .big, .foot').forEach(el => io.observe(el));
+  }), {rootMargin: '0px 0px -8% 0px', threshold: .01});
+  document.querySelectorAll('.rv, .wp, .stat b, .big, .foot').forEach(el => {
+    const host = el.matches('.wp') || el.parentElement.matches('.rail') ? el.parentElement : el;
+    if (host === el) return io.observe(el);
+    if (!waiting.has(host)) { waiting.set(host, []); io.observe(host); }
+    waiting.get(host).push(el);
+  });
 
   // New design sets ease in when the list switches them
   window.railIn = items => [...items].forEach((el, n) => {
