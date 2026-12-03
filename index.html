@@ -138,6 +138,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .rail > .ig.more{width:calc((var(--rail-h) - 64px) * .7)}
 .ig-frame{position:relative;flex:1;border-radius:var(--r);overflow:hidden;background:var(--card)}
 .cue{display:none}
+.ig-tap{position:absolute;inset:0;z-index:2}
 /* Loading: a soft shimmer and the seal breathing, then the post or reel fades in when it is ready */
 @keyframes shimmer{from{background-position:150% 0}to{background-position:-50% 0}}
 @keyframes breathe{50%{opacity:.5;transform:scale(1.08)}}
@@ -148,6 +149,10 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ig-frame.ready::before,.rail > .reel.ready::before{display:none}
 .ig-frame.ready iframe,.reel.ready video{opacity:1}
 .reel video.live{position:absolute;inset:0}
+.with-sound .reel:not(.on-air)::after{content:'Tap to play';position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;font-weight:500;white-space:nowrap}
+@keyframes spin{to{transform:rotate(360deg)}}
+.reel.loading::after{content:'';position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;background:rgba(0,0,0,.35);animation:spin .8s linear infinite;z-index:1}
+.rail > .reel.loading::before,.rail > .reel.ready.loading::before{display:block;content:'Loading';left:0;right:0;top:calc(50% + 34px);width:auto;height:auto;margin:0;background:none;opacity:1;color:#fff;font-size:13px;font-weight:500;text-align:center;text-shadow:0 1px 8px rgba(0,0,0,.5);animation:none;z-index:1}
 .reel.paused::after{content:'';position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(0,0,0,.5) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5z' fill='white'/%3E%3C/svg%3E") center/28px no-repeat}
 .rail-nav .sound{width:auto;height:40px;border-radius:999px;display:flex;align-items:center;gap:8px;padding:0 16px 0 12px;font-size:14px;transition:background .2s,color .2s,border-color .2s}
 .rail-nav .hint + .sound{margin-left:0}
@@ -267,7 +272,7 @@ dialog video{background:var(--ink)}
   .hero{position:relative;min-height:100vh;min-height:100svh;padding-block:var(--bar) 72px;view-timeline-name:--hero}
   .hello-wrap{margin-bottom:24px}
   /* Script titles: the padding gives the swashes room so nothing gets clipped, the margins take it back */
-  .hello{font-size:min(23vw,140px);padding:.14em .22em .2em .24em;margin:-.14em -.22em -.2em 0}
+  .hello{font-size:min(23vw,140px);padding:.14em .22em .2em .36em;margin:-.14em -.22em -.2em 0}
   .seal{width:clamp(28px,7.5vw,44px);margin-left:-2px}
   .statement{font-size:18px;line-height:1.45;letter-spacing:-.005em;max-width:30ch}
   .cue{position:absolute;left:0;right:0;margin-inline:auto;width:max-content;bottom:calc(28px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;padding:12px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:15px;font-weight:500;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.12)}
@@ -281,7 +286,7 @@ dialog video{background:var(--ink)}
   .meta,.list{display:contents}
   .project > *,.meta > *,.list > *{grid-column:1/-1;grid-row:auto;align-self:auto}
   .project > h2,.flow ~ .meta,.flow ~ .media{grid-row:auto}
-  .meta h2,.project > h2,.list h2{order:1;font-size:min(20vw,130px);line-height:.92;padding:.14em .24em .18em .14em;margin:-.14em -.24em 4px -.02em}
+  .meta h2,.project > h2,.list h2{order:1;font-size:min(20vw,130px);line-height:.92;padding:.14em .24em .18em .22em;margin:-.14em -.24em 4px -.08em}
   .meta > p{order:2;font-size:16px;line-height:1.45;max-width:34ch}
   .stat{order:5;margin-top:32px;padding:0}
   .stat b{font-size:30px}
@@ -348,20 +353,19 @@ dialog video{background:var(--ink)}
   .lists.skills li{font-size:15px;line-height:1.35}
   .lists.exp,.lists.skills{animation:rise .35s var(--ease) both}
 
-  /* Footer: title in the art's white sky, then the art (sized so the rider is in frame), then its red
-     field carries on under the links all the way down, grain and all */
-  .foot{height:auto;grid-template-rows:auto auto auto auto;--red:#EF1519}
+  /* Footer: the art sits behind the title and the links (the title over its sky and clouds, the links
+     on its red field beside the rider), then melts into a red that runs on to the bottom, grain and all */
+  .foot{height:auto;grid-template-rows:auto auto auto;--red:#EF1519}
   .foot-main,.foot-low,.foot-base,.foot-bg{grid-column:1}
-  .foot-main{grid-row:1;padding-top:72px}
+  .foot-main{grid-row:1;padding-top:64px}
   .foot-copy{grid-column:1/-1}
   .foot-title{font-size:clamp(32px,9.4vw,48px);max-width:11ch}
-  .foot-bg{position:relative;inset:auto;grid-row:2;height:330px;object-position:100% 100%;z-index:-2;margin-top:8px}
-  .foot::before{content:'';position:relative;z-index:-1;grid-row:3/5;grid-column:1;margin-top:-26px;
-    background:linear-gradient(transparent,var(--red) 26px),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.6 0 0 0 -.98'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0/180px,var(--red);
-    -webkit-mask-image:linear-gradient(transparent,#000 26px);mask-image:linear-gradient(transparent,#000 26px)}
-  .foot-low{grid-row:3;padding:8px var(--pad) 16px}
+  .foot-bg{position:relative;inset:auto;grid-row:1/3;align-self:end;height:560px;min-height:0;object-position:91.7% 100%;z-index:-2;-webkit-mask-image:linear-gradient(#000 calc(100% - 70px),transparent);mask-image:linear-gradient(#000 calc(100% - 70px),transparent)}
+  .foot::before{content:'';position:relative;z-index:-3;grid-row:3;grid-column:1;margin-top:-70px;-webkit-mask-image:linear-gradient(transparent,#000 70px);mask-image:linear-gradient(transparent,#000 70px);
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.6 0 0 0 -.98'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0/180px,var(--red)}
+  .foot-low{grid-row:2;padding-top:36px;padding-bottom:28px}
   .foot-links{flex-direction:column;gap:14px;font-size:17px}
-  .foot-base{grid-row:4;height:auto;padding-top:20px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .foot-base{grid-row:3;height:auto;padding-top:12px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
   .foot-base span{grid-column:1/8}
   .foot-base a{grid-column:8/-1}
   html.at-end{background:var(--red,#F21D20)}
@@ -503,7 +507,7 @@ dialog video{background:var(--ink)}
         <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/Db_iy7VExZK/embed/" title="Food you can click, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Db_iy7VExZK/" target="_blank" rel="noopener">Food you can click ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
         <div class="ig more"><p><b>More on the way</b><span class="muted">This is a small selection. I’m still at LEGO with a lot more in production, coming soon. See the full feed on @legobuilds.</span></p><a href="https://www.instagram.com/legobuilds/" target="_blank" rel="noopener">See more on @legobuilds ↗</a></div>
       </div>
-      <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap a post to play it</span></div>
+      <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap a post to open it on Instagram</span></div>
     </div>
   </section>
 
@@ -534,7 +538,7 @@ dialog video{background:var(--ink)}
         <button class="tall reel" type="button" data-src="vid/six5_v1.mp4" aria-label="Play six5 reel"><video src="vid/prev/six5_v1.mp4" poster="vid/prev/six5_v1.jpg" muted loop playsinline preload="none" data-auto></video><span class="dur">0:22</span></button>
         <button class="tall reel" type="button" data-src="vid/challenge.mp4" aria-label="Play Seek In Xtra Challenge"><video src="vid/prev/challenge.mp4" poster="vid/prev/challenge.jpg" muted loop playsinline preload="none" data-auto></video><span class="dur">1:37</span></button>
       </div>
-      <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap a reel to watch with sound</span><button type="button" class="sound" aria-pressed="false"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8z"/><path class="w" d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.8 5.2a6.8 6.8 0 0 1 0 9.6"/><path class="x" d="m13.5 8 4 4m0-4-4 4"/></svg><span>Sound off</span></button></div>
+      <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap a reel to watch with sound</span><button type="button" class="sound" aria-pressed="false"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 8v4h3l4 3.5v-11L6 8z"/><path class="w" d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.8 5.2a6.8 6.8 0 0 1 0 9.6"/><path class="x" d="m13.5 8 4 4m0-4-4 4"/></svg><span>Play with sound</span></button></div>
     </div>
   </section>
 
@@ -698,6 +702,12 @@ about.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', 
 // Instagram posts load when the LEGO section comes near, and the rest as the rail is swiped toward them,
 // so the first ones get the connection to themselves instead of eight embeds loading at once
 const igRail = document.querySelector('#work .rail'), igs = [...igRail.querySelectorAll('iframe[data-src]')];
+// A layer over each post: a tap opens it on Instagram instead of playing inside the embed,
+// which is what made Instagram's own panel slide up over the video
+igs.forEach(f => {
+  const link = f.closest('.ig').querySelector('figcaption a');
+  f.parentElement.append(Object.assign(document.createElement('a'), {className:'ig-tap', href:link.href, target:'_blank', rel:'noopener', ariaLabel:`Open ${link.textContent.replace(' ↗','')} on Instagram`}));
+});
 let igNear = false;
 const loadIg = () => {
   if (!igNear) return;
@@ -789,7 +799,8 @@ new IntersectionObserver((es, o) => {
 const soundBtn = document.querySelector('#six5 .sound');
 const player = Object.assign(document.createElement('video'), {playsInline:true, loop:true, preload:'auto', className:'live'});
 let live = null, six5In = false, settle = 0;
-player.addEventListener('playing', () => player.style.opacity = 1);
+player.addEventListener('playing', () => { player.style.opacity = 1; live?.classList.remove('loading'); });
+player.addEventListener('waiting', () => live?.classList.add('loading'));
 function reelInView(){
   const r = reelRail.getBoundingClientRect(); let best = null, most = .55;
   reels.forEach(el => { const b = el.getBoundingClientRect(), v = (Math.min(b.right, r.right) - Math.max(b.left, r.left)) / b.width; if (v > most) { most = v; best = el; } });
@@ -797,9 +808,10 @@ function reelInView(){
 }
 function goLive(el){
   if (el === live) { if (el && six5In && !el.classList.contains('paused')) player.play().catch(()=>{}); return; }
-  if (live) live.classList.remove('paused');
+  if (live) live.classList.remove('paused', 'loading', 'on-air');
   live = el; player.pause(); player.style.opacity = 0;
   if (!el) { player.remove(); player.removeAttribute('src'); player.load(); return; }
+  el.classList.add('on-air', 'loading');
   player.src = el.dataset.src;
   el.insertBefore(player, el.querySelector('.dur'));
   player.play().catch(()=>{});
@@ -807,7 +819,8 @@ function goLive(el){
 function setSound(on){
   soundMode = on;
   soundBtn.setAttribute('aria-pressed', on);
-  soundBtn.querySelector('span').textContent = on ? 'Sound on' : 'Sound off';
+  soundBtn.querySelector('span').textContent = on ? 'Sound on' : 'Play with sound';
+  reelRail.classList.toggle('with-sound', on);
   if (on) { if (activeIg) { stopIg(activeIg); activeIg = null; } player.muted = false; goLive(reelInView() || reels[0]); }
   else goLive(null);
   pickPreview();
