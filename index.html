@@ -153,6 +153,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 @keyframes spin{to{transform:rotate(360deg)}}
 .reel.loading::after{content:'';position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;background:rgba(0,0,0,.35);animation:spin .8s linear infinite;z-index:1}
 .rail > .reel.loading::before,.rail > .reel.ready.loading::before{display:block;content:'Loading';left:0;right:0;top:calc(50% + 34px);width:auto;height:auto;margin:0;background:none;opacity:1;color:#fff;font-size:13px;font-weight:500;text-align:center;text-shadow:0 1px 8px rgba(0,0,0,.5);animation:none;z-index:1}
+.with-sound > .reel{scroll-snap-stop:always}
+.reel.loading > video:first-child,.reel.paused > video:first-child{filter:brightness(.6);transition:filter .3s}
+.rail > .reel.paused::before{display:block;content:'Tap to play';position:absolute;left:0;right:0;top:calc(50% + 38px);width:auto;height:auto;margin:0;background:none;opacity:1;color:#fff;font-size:13px;font-weight:500;text-align:center;text-shadow:0 1px 8px rgba(0,0,0,.5);animation:none;z-index:1}
 .reel.paused::after{content:'';position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(0,0,0,.5) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5z' fill='white'/%3E%3C/svg%3E") center/28px no-repeat}
 .rail-nav .sound{width:auto;height:40px;border-radius:999px;display:flex;align-items:center;gap:8px;padding:0 16px 0 12px;font-size:14px;transition:background .2s,color .2s,border-color .2s}
 .rail-nav .hint + .sound{margin-left:0}
@@ -286,7 +289,7 @@ dialog video{background:var(--ink)}
   .meta,.list{display:contents}
   .project > *,.meta > *,.list > *{grid-column:1/-1;grid-row:auto;align-self:auto}
   .project > h2,.flow ~ .meta,.flow ~ .media{grid-row:auto}
-  .meta h2,.project > h2,.list h2{order:1;font-size:min(20vw,130px);line-height:.92;padding:.14em .24em .18em .22em;margin:-.14em -.24em 4px -.08em}
+  .meta h2,.project > h2,.list h2{order:1;font-size:min(25vw,150px);line-height:.92;padding:.14em .24em .18em .22em;margin:-.14em -.24em 4px -.08em}
   .meta > p{order:2;font-size:16px;line-height:1.45;max-width:34ch}
   .stat{order:5;margin-top:32px;padding:0}
   .stat b{font-size:30px}
@@ -806,15 +809,23 @@ function reelInView(){
   reels.forEach(el => { const b = el.getBoundingClientRect(), v = (Math.min(b.right, r.right) - Math.max(b.left, r.left)) / b.width; if (v > most) { most = v; best = el; } });
   return best;
 }
+// iPhone Safari only lets sound start from a touch. So play() is called inside the touch that caused it
+// (the button, a tap, or the swipe itself); if Safari still says no, the reel shows a play button, never a stuck spinner.
+function start(el){
+  player.play().catch(err => {
+    if (err.name !== 'NotAllowedError' || live !== el) return;
+    el.classList.remove('loading'); el.classList.add('paused');
+  });
+}
 function goLive(el){
-  if (el === live) { if (el && six5In && !el.classList.contains('paused')) player.play().catch(()=>{}); return; }
+  if (el === live) { if (el && six5In && !el.classList.contains('paused') && player.paused) start(el); return; }
   if (live) live.classList.remove('paused', 'loading', 'on-air');
   live = el; player.pause(); player.style.opacity = 0;
   if (!el) { player.remove(); player.removeAttribute('src'); player.load(); return; }
   el.classList.add('on-air', 'loading');
   player.src = el.dataset.src;
   el.insertBefore(player, el.querySelector('.dur'));
-  player.play().catch(()=>{});
+  start(el);
 }
 function setSound(on){
   soundMode = on;
@@ -827,15 +838,26 @@ function setSound(on){
 }
 function tapReel(el){
   if (el !== live) { el.scrollIntoView({block:'nearest', inline:'start', behavior: RM ? 'auto' : 'smooth'}); goLive(el); return; }
-  if (player.paused) { el.classList.remove('paused'); player.play().catch(()=>{}); }
+  if (player.paused) { el.classList.remove('paused'); if (player.readyState < 3) el.classList.add('loading'); start(el); }
   else { el.classList.add('paused'); player.pause(); }
 }
 soundBtn.addEventListener('click', () => setSound(!soundMode));
 reelRail.addEventListener('scroll', () => { clearTimeout(settle); if (soundMode) settle = setTimeout(() => goLive(reelInView()), 140); }, {passive:true});
+// A swipe moves one reel at a time in sound mode, so the next reel is known when the finger lifts:
+// start it right there, inside the touch, where Safari allows sound
+let touchX = 0;
+reelRail.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, {passive:true});
+reelRail.addEventListener('touchend', e => {
+  if (!soundMode) return;
+  const dx = touchX - e.changedTouches[0].clientX;
+  if (Math.abs(dx) < 30) return;                    // a tap, not a swipe: the click handler takes it
+  const i = reels.indexOf(live || reelInView() || reels[0]);
+  goLive(reels[Math.max(0, Math.min(reels.length - 1, i + Math.sign(dx)))]);
+}, {passive:true});
 new IntersectionObserver(es => es.forEach(e => {
   six5In = e.isIntersecting;
   if (!soundMode) return;
-  if (six5In && live && !live.classList.contains('paused')) player.play().catch(()=>{}); else player.pause();
+  if (six5In && live && !live.classList.contains('paused')) start(live); else player.pause();
 }), {threshold:.25}).observe(reelRail);
 
 // At the very bottom, the page behind the footer turns red, so the art's field runs on under the browser bar
