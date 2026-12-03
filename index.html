@@ -452,7 +452,11 @@ dialog video{background:var(--ink)}
 .rg-w{white-space:nowrap}
 .rg-c{display:inline-block}
 </style>
-<script>document.documentElement.classList.add('js');setTimeout(()=>{if(!window.__motion)document.documentElement.classList.add('rv-all')},2500)</script>
+<script>
+// Every visit starts on the landing page: no jumping to a section left in the address (#work) or to an old scroll spot
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+document.documentElement.classList.add('js');setTimeout(()=>{if(!window.__motion)document.documentElement.classList.add('rv-all')},2500)</script>
 </head>
 <body id="top">
 <div class="progress" aria-hidden="true"></div>
@@ -948,6 +952,18 @@ fitRails();
 document.fonts?.ready.then(fitRails);
 addEventListener('load', fitRails);
 
+
+// In-page links scroll to their section without writing #section into the address,
+// so a reload or a shared link still opens on the landing page
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented) return;
+  const id = a.getAttribute('href').slice(1), t = id === 'top' ? document.body : document.getElementById(id);
+  if (!t) return;
+  e.preventDefault();
+  if (id === 'top') scrollTo({top:0, behavior: RM ? 'auto' : 'smooth'});
+  else t.scrollIntoView({behavior: RM ? 'auto' : 'smooth'});
+});
 
 // Dots follow the screen in view
 const dots = [...document.querySelectorAll('.dots a')];
