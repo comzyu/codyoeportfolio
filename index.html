@@ -98,8 +98,10 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .project > h2{grid-column:1/4;grid-row:1;align-self:end}
 .flow ~ .meta,.flow ~ .media{grid-row:2}
 .flow{grid-column:4/-1;grid-row:1;align-self:end;list-style:none;counter-reset:step;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:20px}
-.flow li{counter-increment:step;border-top:1px solid var(--ink);padding-top:12px}
-.flow li::before{content:counter(step,decimal-leading-zero);display:block;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:6px}
+.flow li{border-top:1px solid var(--ink);padding-top:12px}
+.flow .n{display:block;padding:0;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:6px;pointer-events:none}
+.flow-h,.set-note,.tabs{display:none}
+.aka{font-size:.34em;color:var(--muted);white-space:nowrap;margin-left:.1em}
 .flow ~ .media .rail{--rail-h:min(50vh,560px)}
 .flow b{display:block;font-weight:500;font-size:16px;margin-bottom:4px}
 .flow span{display:block;color:var(--muted);font-size:14px;line-height:1.45}
@@ -136,6 +138,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .rail > .ig.car{width:calc((var(--rail-h) - 64px) * .8)}
 .rail > .ig.more{width:calc((var(--rail-h) - 64px) * .7)}
 .ig-frame{position:relative;flex:1;border-radius:var(--r);overflow:hidden;background:var(--card)}
+.ig-frame::before{content:'Loading post';position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--muted)}
 /* The embed is drawn at 400 px wide (its post area is 400 x 500, under a 54 px header) and scaled to the frame */
 .ig-frame iframe{position:absolute;left:50%;top:0;width:400px;height:1100px;margin-left:-200px;border:0;transform-origin:50% 0;transform:scale(var(--ig-s,1)) translateY(-54px)}
 .ig figcaption{display:grid;gap:2px;font-size:15px;line-height:1.3;height:52px}
@@ -168,7 +171,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 }
 /* Design list on the left drives the rail on the right */
 .list{grid-column:1/4;align-self:start}
-.list h2 + .item{border-top:1px solid var(--line)}
+.sets > .item:first-child{border-top:1px solid var(--line)}
 .list h2{padding:0 0 20px}
 .item{border-bottom:1px solid var(--line)}
 .item > button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:14px 0;font-size:16px;color:var(--muted);transition:color .15s}
@@ -187,7 +190,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .lists h3{grid-column:1/4;font-weight:500}
 .lists ul{grid-column:4/-1;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px var(--pad)}
 .lists li span{display:block}
-.lists + .lists{margin-top:40px}
+.lists.exp,.lists.skills{margin-top:40px}
 .lists .big{display:block;font-weight:400;font-size:clamp(28px,2.4vw,38px);letter-spacing:-.02em;line-height:1.1}
 .lists a{border-bottom:1px solid var(--line)}
 .lists a:hover{border-color:var(--ink)}
@@ -231,39 +234,129 @@ dialog video{background:var(--ink)}
 .step[hidden]{display:none}
 .dlg-cap{position:fixed;left:var(--pad);bottom:24px;color:var(--muted)}
 
+/* Phones and tablets: a layout of its own. Big script titles lead each section, the work comes
+   straight after one line of text, and the details sit below it as small tappable pieces. */
 @media(max-width:1023px){
   :root{--pad:16px;--bar:64px;--rail-h:min(56vh,480px)}
-  .screen{min-height:auto;padding-block:96px 48px}
-  .hero{min-height:86vh}
-  .hello{font-size:clamp(64px,19vw,88px);padding-left:.16em}
-  .seal{width:28px;margin-left:-4px}
-  .hero-in,.meta,.media,.list,.portrait,.bio,.lists h3,.lists ul{grid-column:1/-1}
-  .meta{margin-bottom:28px;padding:0}
-  .project{row-gap:0}
-  .project > h2,.flow,.flow ~ .meta,.flow ~ .media{grid-column:1/-1;grid-row:auto}
-  .flow{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px;margin:24px 0 32px}
-  .media{margin-top:24px}
-  .rail{margin-right:calc(var(--pad) * -1)}
-  #design .rail{--rail-h:min(44vh,380px)}
-  .rail-nav .hint{display:none}
-  .lists ul{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+  .screen{min-height:auto;padding-block:88px 32px}
   .dots{display:none}
-  .top{background:var(--bg)}
   .name{grid-column:1/6;font-size:18px;gap:10px}
   .name img{width:30px}
   .links{grid-column:6/-1;gap:18px;font-size:16px}
-  .about{row-gap:40px}
-  .foot{height:auto;grid-template-rows:auto auto auto auto}
+
+  /* Hero: one full screen, the name is the hero */
+  .hero{position:relative;min-height:100vh;min-height:100svh;padding-block:var(--bar) 72px;view-timeline-name:--hero}
+  .hello-wrap{margin-bottom:24px}
+  .hello{font-size:min(26vw,150px);padding-left:.24em}
+  .seal{width:clamp(28px,7.5vw,44px);margin-left:-2px}
+  .statement{font-size:18px;line-height:1.45;letter-spacing:-.005em;max-width:30ch}
+  .hero::after{content:'';position:absolute;left:50%;bottom:24px;width:1px;height:40px;background:var(--ink);transform-origin:50% 0;animation:cue 2.4s var(--ease) infinite}
+  @keyframes cue{0%{transform:scaleY(0);opacity:1}60%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+
+  /* Projects: title, one line, the work, then the details */
+  .hero-in,.media,.portrait,.bio,.lists h3,.lists ul{grid-column:1/-1}
+  .project{row-gap:0;align-items:start}
+  .meta,.list{display:contents}
+  .project > *,.meta > *,.list > *{grid-column:1/-1;grid-row:auto;align-self:auto}
+  .project > h2,.flow ~ .meta,.flow ~ .media{grid-row:auto}
+  .meta h2,.project > h2,.list h2{order:1;font-size:min(22vw,150px);line-height:.92;padding:0 0 0 .12em;margin-bottom:18px}
+  .aka{display:block;font-size:.3em;margin:.2em 0 0 .12em;line-height:1}
+  .meta > p{order:2;font-size:16px;line-height:1.45;max-width:34ch}
+  .stat{order:5;margin-top:32px;padding:0}
+  .stat b{font-size:30px}
+  .stat span{font-size:13px;line-height:1.35}
+  .media{order:4;margin-top:24px;gap:12px}
+  .flow-h{order:6;display:block;margin:40px 0 12px;font-size:13px}
+  .brands{order:8;margin-top:32px}
+  .brands p{font-size:12px}
+  .brands li{font-size:13px;padding:5px 11px}
+  .facts{order:9;margin-top:32px;border:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .facts div{display:block;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card);font-size:14px;line-height:1.35}
+  .facts dt{font-size:12px;margin-bottom:2px}
+  .facts div:last-child:nth-child(odd){grid-column:1/-1}
+
+  /* Workflow: six numbered buttons, one step open at a time */
+  .flow{order:7;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:0}
+  .flow li{display:contents}
+  .flow .n{grid-row:1;width:100%;max-width:52px;aspect-ratio:1;justify-self:center;display:grid;place-items:center;margin:0;border:1px solid var(--line);border-radius:50%;font-size:14px;color:var(--ink);pointer-events:auto;transition:background .2s,color .2s,border-color .2s}
+  .flow .n:active{transform:scale(.94)}
+  .flow li.on .n{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .flow .d{display:none}
+  .flow li.on .d{display:block;grid-row:2;grid-column:1/-1;margin-top:8px;padding:18px 18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--card);animation:rise .35s var(--ease) both}
+  .flow .d b{font-size:20px;margin-bottom:6px}
+  .flow .d span{font-size:15px}
+
+  /* Posters: the sets become a row of chips above the rail */
+  .sets{order:3;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-right:calc(var(--pad) * -1);padding-right:var(--pad)}
+  .sets::-webkit-scrollbar{display:none}
+  .item,.sets > .item:first-child{flex:none;border:0}
+  .item > button{width:auto;gap:8px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;font-size:14px;white-space:nowrap;color:var(--ink)}
+  .item > button span{opacity:.5}
+  .item.open > button{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .item p,.item.open p{display:none}
+  .set-note{display:block;font-size:14px;line-height:1.45}
+
+  /* Rails: every piece shows whole on screen, the next one peeks in */
+  .rail{margin-right:calc(var(--pad) * -1);gap:12px}
+  .rail:has(> .pic){align-items:center}
+  .rail > .pic{height:auto;width:min(calc(var(--rail-h) * var(--ar, 1)), calc(100vw - 56px))}
+  .rail > .pic img{width:100%;height:auto}
+  .rail-nav{font-size:14px}
+  .rail-nav button{width:36px;height:36px}
+  .rail-nav .hint{display:none}
+
+  /* About: one big line, two numbers, and tabs for the lists */
+  .about{row-gap:28px}
+  .portrait img{max-width:64px}
+  .bio{font-size:26px;line-height:1.2;gap:16px}
+  .bio p + p{font-size:17px;line-height:1.45;letter-spacing:0}
+  .lists ul{margin-top:12px}
+  .lists.own ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .lists.own li span{font-size:13px;line-height:1.35;margin-top:4px}
+  .lists .big{font-size:34px}
+  .tabs{display:flex;grid-column:1/-1;justify-self:start;gap:4px;padding:4px;margin-top:12px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+  .tabs button{padding:8px 18px;border-radius:999px;font-size:14px;color:var(--muted);transition:background .2s,color .2s}
+  .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+  .lists.exp,.lists.skills{margin-top:-12px}
+  .lists.exp h3,.lists.skills h3{display:none}
+  #about[data-tab=exp] .lists.skills,#about[data-tab=skills] .lists.exp{display:none}
+  .lists.exp ul{grid-template-columns:1fr;gap:0}
+  .lists.exp li{padding:12px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.35}
+  .lists.skills ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 16px}
+  .lists.exp li span,.lists.skills li span{font-size:13px;line-height:1.4;margin-top:2px}
+  .lists.skills li{font-size:15px;line-height:1.35}
+  .lists.exp,.lists.skills{animation:rise .35s var(--ease) both}
+
+  /* Footer: the art runs behind everything, as on desktop. The title sits in its white sky and
+     the links sit in the red field, so contact and footer are one piece again. */
+  .foot{height:auto;grid-template-rows:auto minmax(200px,38vh) auto auto}
+  .foot-bg{position:relative;inset:auto;grid-row:1/-1;grid-column:1;object-position:86% 100%;z-index:-1}
+  .foot-main,.foot-low,.foot-base{grid-column:1}
+  .foot-main{grid-row:1;padding-top:72px}
   .foot-copy{grid-column:1/-1}
-  .foot-main{padding-top:96px}
-  .foot-low{color:var(--ink);margin-top:32px}
-  .foot-links{flex-direction:column;gap:16px}
-  .foot-bg{position:relative;inset:auto;height:220px;grid-row:3;margin-top:40px;z-index:0}
-  .foot-base{grid-row:4;color:var(--ink)}
+  .foot-title{font-size:clamp(32px,9.4vw,48px);max-width:11ch}
+  .foot-low{grid-row:3;padding-bottom:16px}
+  .foot-links{flex-direction:column;gap:14px;font-size:17px}
+  .foot-base{grid-row:4;height:64px}
   .foot-base span{grid-column:1/8}
   .foot-base a{grid-column:8/-1}
+
   .step{top:auto;bottom:20px;transform:none}
   .dlg-cap{display:none}
+}
+/* Scrolling on phones: the name eases away, titles rise in, tiles grow as they slide in.
+   All of it runs on the compositor (scroll-driven animations), so it stays smooth. */
+@media(max-width:1023px) and (prefers-reduced-motion:no-preference){
+  @supports (animation-timeline: view()){
+    .hero-in{animation:hero-out linear both;animation-timeline:--hero;animation-range:exit 0% exit 85%}
+    @keyframes hero-out{to{opacity:0;transform:translateY(-14vh) scale(.92)}}
+    .meta h2,.project > h2,.list h2{animation:title-in linear both;animation-timeline:view();animation-range:entry 0% entry 100%}
+    @keyframes title-in{from{opacity:0;transform:translateY(56px) scale(.94)}}
+    .rail > .reel,.rail > .pic{animation:tile-in linear both;animation-timeline:view(inline);animation-range:entry 0% entry 90%}
+    @keyframes tile-in{from{opacity:.4;transform:scale(.88)}}
+    .foot-bg{animation:art-in linear both;animation-timeline:view();animation-range:entry 0% entry 100%}
+    @keyframes art-in{from{transform:translateY(12%)}}
+  }
 }
 @media(max-width:480px){
   .links{gap:14px;font-size:15px}
@@ -357,8 +450,9 @@ dialog video{background:var(--ink)}
   </section>
 
   <section class="screen project frame" id="work">
-    <h2 aria-label="LEGO Builds">Lego builds</h2>
-    <ol class="flow" aria-label="How a LEGO post gets made"><li><b>Brainstorm</b><span>What can we do with LEGO? Interesting builds and ideas for social.</span></li><li><b>Pitch</b><span>Pitch to the team. Several greenlit, like a real-vehicles-to-LEGO-sets carousel.</span></li><li><b>Plan</b><span>Pick the format: reel, carousel or graphic. Storyboard it.</span></li><li><b>Shoot</b><span>Set design, props and lighting, on a Canon DSLR or phone.</span></li><li><b>Post</b><span>Premiere Pro and Photoshop. Some posts are graphics from existing content.</span></li><li><b>Publish</b><span>Through LEGO’s review for brand safety and IP, then live.</span></li></ol>
+    <h2 aria-label="LEGO (LEGO Builds)">Lego <small class="aka">(Lego builds)</small></h2>
+    <p class="flow-h caps muted">How a LEGO post gets made</p>
+    <ol class="flow" aria-label="How a LEGO post gets made"><li class="on"><button type="button" class="n" aria-label="Step 1: Brainstorm">01</button><div class="d"><b>Brainstorm</b><span>What can we do with LEGO? Interesting builds and ideas for social.</span></div></li><li><button type="button" class="n" aria-label="Step 2: Pitch">02</button><div class="d"><b>Pitch</b><span>Pitch to the team. Several greenlit, like a real-vehicles-to-LEGO-sets carousel.</span></div></li><li><button type="button" class="n" aria-label="Step 3: Plan">03</button><div class="d"><b>Plan</b><span>Pick the format: reel, carousel or graphic. Storyboard it.</span></div></li><li><button type="button" class="n" aria-label="Step 4: Shoot">04</button><div class="d"><b>Shoot</b><span>Set design, props and lighting, on a Canon DSLR or phone.</span></div></li><li><button type="button" class="n" aria-label="Step 5: Post">05</button><div class="d"><b>Post</b><span>Premiere Pro and Photoshop. Some posts are graphics from existing content.</span></div></li><li><button type="button" class="n" aria-label="Step 6: Publish">06</button><div class="d"><b>Publish</b><span>Through LEGO’s review for brand safety and IP, then live.</span></div></li></ol>
     <div class="meta">
       <p>Content for LEGO’s @legobuilds Instagram, including posts for LEGO’s licensed franchises. This is a first look, with a lot more still in production.</p>
       <div class="brands"><p class="caps muted">Franchises I’ve worked on</p><ul><li>Star Wars</li><li>Pokémon</li><li>The Lord of the Rings</li><li>Dragon Ball</li><li>Ninjago</li><li class="tbc">More under wraps</li></ul></div>
@@ -371,14 +465,14 @@ dialog video{background:var(--ink)}
     </div>
     <div class="media">
       <div class="rail" tabindex="0" aria-label="LEGO work">
-        <figure class="ig"><div class="ig-frame"><iframe src="https://www.instagram.com/p/Deu8i9JiIXd/embed/" title="Gothic plants, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Deu8i9JiIXd/" target="_blank" rel="noopener">Gothic plants ↗</a><span class="muted">72K likes, Reel</span></figcaption></figure>
-        <figure class="ig"><div class="ig-frame"><iframe src="https://www.instagram.com/p/DfxLgougz-G/embed/" title="How many laps is too many?, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/DfxLgougz-G/" target="_blank" rel="noopener">How many laps is too many? ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
-        <figure class="ig"><div class="ig-frame"><iframe src="https://www.instagram.com/p/Dfkd-cAlfkV/embed/" title="Pizza coasters, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Dfkd-cAlfkV/" target="_blank" rel="noopener">Pizza coasters ↗</a><span class="muted">2.3K likes, Reel</span></figcaption></figure>
-        <figure class="ig"><div class="ig-frame"><iframe src="https://www.instagram.com/p/Ddqoa1IDOLe/embed/" title="Having our own backs, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Ddqoa1IDOLe/" target="_blank" rel="noopener">Having our own backs ↗</a><span class="muted">1.2K likes, Reel</span></figcaption></figure>
-        <figure class="ig car"><div class="ig-frame"><iframe src="https://www.instagram.com/p/DgFixkBkQos/embed/" title="Defend your discontinued theme, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/DgFixkBkQos/" target="_blank" rel="noopener">Defend your discontinued theme ↗</a><span class="muted">10K likes, 1.4K comments, Carousel</span></figcaption></figure>
-        <figure class="ig car"><div class="ig-frame"><iframe src="https://www.instagram.com/p/Df4sshxCGgY/embed/" title="Middle-earth’s armory, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Df4sshxCGgY/" target="_blank" rel="noopener">Middle-earth’s armory ↗</a><span class="muted">6.5K likes, Carousel</span></figcaption></figure>
-        <figure class="ig"><div class="ig-frame"><iframe src="https://www.instagram.com/p/DfExYn7PKZj/embed/" title="Still chasing monsters, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/DfExYn7PKZj/" target="_blank" rel="noopener">Still chasing monsters ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
-        <figure class="ig"><div class="ig-frame"><iframe src="https://www.instagram.com/p/Db_iy7VExZK/embed/" title="Food you can click, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Db_iy7VExZK/" target="_blank" rel="noopener">Food you can click ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
+        <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/Deu8i9JiIXd/embed/" title="Gothic plants, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Deu8i9JiIXd/" target="_blank" rel="noopener">Gothic plants ↗</a><span class="muted">72K likes, Reel</span></figcaption></figure>
+        <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/DfxLgougz-G/embed/" title="How many laps is too many?, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/DfxLgougz-G/" target="_blank" rel="noopener">How many laps is too many? ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
+        <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/Dfkd-cAlfkV/embed/" title="Pizza coasters, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Dfkd-cAlfkV/" target="_blank" rel="noopener">Pizza coasters ↗</a><span class="muted">2.3K likes, Reel</span></figcaption></figure>
+        <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/Ddqoa1IDOLe/embed/" title="Having our own backs, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Ddqoa1IDOLe/" target="_blank" rel="noopener">Having our own backs ↗</a><span class="muted">1.2K likes, Reel</span></figcaption></figure>
+        <figure class="ig car"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/DgFixkBkQos/embed/" title="Defend your discontinued theme, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/DgFixkBkQos/" target="_blank" rel="noopener">Defend your discontinued theme ↗</a><span class="muted">10K likes, 1.4K comments, Carousel</span></figcaption></figure>
+        <figure class="ig car"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/Df4sshxCGgY/embed/" title="Middle-earth’s armory, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Df4sshxCGgY/" target="_blank" rel="noopener">Middle-earth’s armory ↗</a><span class="muted">6.5K likes, Carousel</span></figcaption></figure>
+        <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/DfExYn7PKZj/embed/" title="Still chasing monsters, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/DfExYn7PKZj/" target="_blank" rel="noopener">Still chasing monsters ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
+        <figure class="ig"><div class="ig-frame"><iframe data-src="https://www.instagram.com/p/Db_iy7VExZK/embed/" title="Food you can click, LEGO Builds on Instagram" loading="lazy" scrolling="no" allowtransparency="true"></iframe></div><figcaption><a href="https://www.instagram.com/p/Db_iy7VExZK/" target="_blank" rel="noopener">Food you can click ↗</a><span class="muted">2.4K likes, Reel</span></figcaption></figure>
         <div class="ig more"><p><b>More on the way</b><span class="muted">This is a small selection. I’m still at LEGO with a lot more in production, coming soon. See the full feed on @legobuilds.</span></p><a href="https://www.instagram.com/legobuilds/" target="_blank" rel="noopener">See more on @legobuilds ↗</a></div>
       </div>
       <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap a post to play it</span></div>
@@ -429,17 +523,17 @@ dialog video{background:var(--ink)}
     </div>
     <div class="media">
       <div class="rail" tabindex="0" aria-label="six5.crew identity">
-        <button class="pic" type="button"><img src="assets/img/six5-mark.webp" alt="six5 primary mark" width="1600" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-card.webp" alt="six5 business card" width="1200" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-tee.webp" alt="six5 crew tee, worn" width="1069" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-patch.webp" alt="six5 leather patch on denim" width="1000" height="1334" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-cap.webp" alt="six5 cap and tee" width="1069" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-label.webp" alt="six5 neck label" width="1600" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-logos.webp" alt="six5 logo system" width="1600" height="1200" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-tee-flat.webp" alt="six5 tee, flat lay" width="900" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-halftone.webp" alt="six5 halftone logo" width="958" height="1600" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-techpack.webp" alt="six5 pants tech pack, colourways" width="1600" height="1236" loading="lazy"></button>
-        <button class="pic" type="button"><img src="assets/img/six5-techpack-2.webp" alt="six5 pants tech pack, details" width="1600" height="1236" loading="lazy"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-mark.webp" alt="six5 primary mark" width="1600" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-card.webp" alt="six5 business card" width="1200" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-tee.webp" alt="six5 crew tee, worn" width="1069" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-patch.webp" alt="six5 leather patch on denim" width="1000" height="1334" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-cap.webp" alt="six5 cap and tee" width="1069" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-label.webp" alt="six5 neck label" width="1600" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-logos.webp" alt="six5 logo system" width="1600" height="1200" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-tee-flat.webp" alt="six5 tee, flat lay" width="900" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-halftone.webp" alt="six5 halftone logo" width="958" height="1600" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-techpack.webp" alt="six5 pants tech pack, colourways" width="1600" height="1236" loading="lazy" decoding="async"></button>
+        <button class="pic" type="button"><img src="assets/img/six5-techpack-2.webp" alt="six5 pants tech pack, details" width="1600" height="1236" loading="lazy" decoding="async"></button>
       </div>
       <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap to enlarge</span></div>
     </div>
@@ -448,19 +542,22 @@ dialog video{background:var(--ink)}
   <section class="screen project frame" id="design">
     <div class="list" id="list">
       <h2>Posters and illustration</h2>
+      <div class="sets">
       <div class="item open"><button type="button" data-set="portraits">Portrait series <span>05</span></button><p>Angel, King, Devil, Saint and a study. Pencil and ink portraits, each with one colour accent.</p></div>
       <div class="item"><button type="button" data-set="code">code. <span>01</span></button><p>Editorial cover, collage and type.</p></div>
       <div class="item"><button type="button" data-set="overthe">Over + The <span>02</span></button><p>Event posters. Cassettes, pagers, smileys and spray paint.</p></div>
       <div class="item"><button type="button" data-set="seek">Seek In Xtra <span>02</span></button><p>Posters for the crew’s challenge, red and mono colourways.</p></div>
       <div class="item"><button type="button" data-set="movers">Are You Ready Movers? <span>01</span></button><p>Halftone character poster.</p></div>
+      </div>
     </div>
     <div class="media">
       <div class="rail" id="design-rail" tabindex="0" aria-label="Posters and illustration" aria-live="polite"></div>
+      <p class="set-note muted" id="set-note"></p>
       <div class="rail-nav"><button type="button" class="prev" aria-label="Previous">←</button><button type="button" class="next" aria-label="Next">→</button><span class="count"></span><span class="hint">Tap to enlarge</span></div>
     </div>
   </section>
 
-  <section class="screen about frame" id="about">
+  <section class="screen about frame" id="about" data-tab="exp">
     <div class="portrait"><img src="assets/img/seal.webp" alt="Cody Oe’s horse seal"></div>
     <!-- swap the seal for a cut-out photo of you -->
     <div class="bio">
@@ -468,14 +565,15 @@ dialog video{background:var(--ink)}
       <p>I’m drawn to ideas with a bit of personality, and always curious about why some content connects and some doesn’t. That curiosity keeps me close to both the creative side and the data.</p>
       <p class="muted">Open to full-time roles at creative agencies, social and content teams, and brands that enjoy a bit of fun. Freelance welcome too.</p>
     </div>
-    <div class="lists">
+    <div class="lists own">
       <h3 class="caps">On my own</h3>
       <ul>
         <li><b class="big">140K+</b><span class="muted">followers across my own Instagram and TikTok, built since 2020</span></li>
         <li><b class="big">Millions</b><span class="muted">of views on my top video</span></li>
       </ul>
     </div>
-    <div class="lists">
+    <div class="tabs" role="tablist" aria-label="About"><button type="button" role="tab" aria-selected="true" data-tab="exp">Experience</button><button type="button" role="tab" aria-selected="false" data-tab="skills">Skills</button></div>
+    <div class="lists exp">
       <h3 class="caps">Experience</h3>
       <ul>
         <li>Content Creation Intern<span class="muted">Jul 2026 to Jan 2027 / LEGO Agency Asia</span></li>
@@ -486,7 +584,7 @@ dialog video{background:var(--ink)}
         <li>Diploma in Arts Management<span class="muted">2020 to 2023 / NAFA</span></li>
       </ul>
     </div>
-    <div class="lists">
+    <div class="lists skills">
       <h3 class="caps">Skills</h3>
       <ul>
         <li>Content strategy<span class="muted">Instagram and TikTok analytics, audience insights</span></li>
@@ -538,22 +636,54 @@ const SETS = {
   seek: [['seek-in-xtra','Seek In Xtra, red',1200,1600],['seek-in-xtra-mono','Seek In Xtra, mono',1200,1600]],
   movers: [['movers','Are You Ready Movers?',1600,1600]]
 };
-const designRail = document.getElementById('design-rail');
+const designRail = document.getElementById('design-rail'), setNote = document.getElementById('set-note');
 function loadSet(key){
   designRail.replaceChildren(...SETS[key].map(([f,alt,w,h]) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'pic';
-    b.append(Object.assign(document.createElement('img'), {src:`assets/img/${f}.webp`, alt, width:w, height:h}));
+    b.style.setProperty('--ar', (w / h).toFixed(4));
+    b.append(Object.assign(document.createElement('img'), {src:`assets/img/${f}.webp`, alt, width:w, height:h, decoding:'async'}));
     return b;
   }));
   designRail.scrollLeft = 0;
+  setNote.textContent = document.querySelector(`#list [data-set="${key}"]`).nextElementSibling.textContent;
   window.railIn?.(designRail.children);
   designRail.dispatchEvent(new Event('scroll'));
+  requestAnimationFrame(() => fitRails());
 }
 loadSet('portraits');
 document.querySelectorAll('#list .item > button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#list .item').forEach(i => i.classList.toggle('open', i === b.parentElement));
   loadSet(b.dataset.set);
+  if (innerWidth < 1024) b.scrollIntoView({block:'nearest', inline:'center', behavior: RM ? 'auto' : 'smooth'});
 }));
+// Pictures know their shape, so on phones each one can be sized to show whole
+document.querySelectorAll('.rail > .pic img').forEach(img => img.parentElement.style.setProperty('--ar', (img.getAttribute('width') / img.getAttribute('height')).toFixed(4)));
+
+// LEGO workflow: on phones the numbers are buttons that open one step at a time
+const steps = [...document.querySelectorAll('.flow li')];
+steps.forEach(li => li.querySelector('.n').addEventListener('click', () => {
+  steps.forEach(s => { s.classList.toggle('on', s === li); s.querySelector('.n').setAttribute('aria-pressed', s === li); });
+}));
+steps.forEach(s => s.querySelector('.n').setAttribute('aria-pressed', s.classList.contains('on')));
+
+// About: on phones, Experience and Skills share one spot behind two tabs
+const about = document.getElementById('about');
+about.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+  about.dataset.tab = b.dataset.tab;
+  about.querySelectorAll('.tabs button').forEach(t => t.setAttribute('aria-selected', t === b));
+}));
+
+// Instagram posts load when the LEGO section comes near, and the rest as the rail is swiped toward them,
+// so the first ones get the connection to themselves instead of eight embeds loading at once
+const igRail = document.querySelector('#work .rail'), igs = [...igRail.querySelectorAll('iframe[data-src]')];
+let igNear = false;
+const loadIg = () => {
+  if (!igNear) return;
+  const reach = igRail.scrollLeft + igRail.clientWidth * 2;
+  igs.forEach(f => { if (!f.getAttribute('src') && f.closest('.ig').offsetLeft < reach) f.src = f.dataset.src; });
+};
+new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { igNear = true; loadIg(); } }, {rootMargin:'100% 0px'}).observe(document.getElementById('work'));
+igRail.addEventListener('scroll', loadIg, {passive:true});
 
 // Rail controls: arrows, counter, keyboard
 document.querySelectorAll('.media').forEach(m => {
@@ -602,7 +732,7 @@ previews.forEach(v => {
   reel.addEventListener('mouseleave', () => { hovered = null; pickPreview(); });
 });
 // LEGO posts are Instagram iframes: a click inside one moves focus into it, which is how we notice.
-const stopIg = f => { if (f) f.src = f.src; };
+const stopIg = f => { if (f && f.getAttribute('src')) f.src = f.src; };
 addEventListener('blur', () => setTimeout(() => {
   const f = document.activeElement;
   if (!(f instanceof HTMLIFrameElement) || !f.closest('.ig')) return;
@@ -674,13 +804,17 @@ function fitRails(){
     projects.forEach(s => { tile = Math.max(tile, naturalH(s.querySelector('.meta, .list')) - (s.querySelector('.ig') ? CAP : 0)); });
   } else {
     if (innerWidth !== lastW || !phoneH) phoneH = document.documentElement.clientHeight; // ignore the URL bar showing and hiding
-    tile = Math.round(Math.min(phoneH * .64, 560));
+    tile = Math.round(Math.min(phoneH * .6, 520));
   }
   lastW = innerWidth;
   projects.forEach(s => {
     const rail = s.querySelector('.rail'), ig = !!s.querySelector('.ig');
     let h = tile + (ig ? CAP : 0);
-    if (!desk && s.id === 'design') h = Math.min(h, innerWidth - 32);
+    const pics = [...rail.querySelectorAll('.pic img')];
+    if (!desk && pics.length) { // as tall as the tallest picture can be while it still fits the width
+      const W = innerWidth - 56;
+      h = Math.min(h, Math.max(...pics.map(i => W * i.getAttribute('height') / i.getAttribute('width'))));
+    }
     rail.style.setProperty('--rail-h', Math.round(h) + 'px');
     if (ig) rail.style.setProperty('--ig-s', ((h - CAP) / 500).toFixed(4));
     rail.dispatchEvent(new Event('scroll'));
